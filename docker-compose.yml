@@ -1,0 +1,102 @@
+# Real-time fraud detection stack (phases 1 to 4), sized for a 12 GB laptop.
+# Start:  docker compose up -d --build
+# Stop:   docker compose down          (add -v to also delete the PostgreSQL data)
+
+services:
+  # Kafka-compatible broker (lighter than Kafka + Zookeeper)
+  redpanda:
+    image: docker.redpanda.com/redpandadata/redpanda:v24.2.7
+    command:
+      - redpanda start
+      - --overprovisioned
+      - --smp 1
+      - --memory 1G
+      - --reserve-memory 0M
+      - --check=false
+      - --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr internal://redpanda:9092,external://localhost:19092
+    ports:
+      - "19092:19092"
+
+  # Web UI to see topics and messages: http://localhost:8080
+  console:
+    image: docker.redpanda.com/redpandadata/console:v2.7.2
+    environment:
+      KAFKA_BROKERS: redpanda:9092
+    ports:
+      - "8080:8080"
+    depends_on:
+      - redpanda
+
+  # Fraud alerts and metrics
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: fraud
+      POSTGRES_PASSWORD: fraud
+      POSTGRES_DB: fraud
+    volumes:
+      - ./sql/init.sql:/docker-entrypoint-initdb.d/init.sql
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+
+  # Spark (local mode) + JupyterLab: http://localhost:8888  |  Spark UI: http://localhost:4040
+  spark:
+    build: ./spark
+    mem_limit: 4g
+    environment:
+      SPARK_DRIVER_MEMORY: 3g
+      KAFKA_BOOTSTRAP: redpanda:9092
+      POSTGRES_URL: postgresql://fraud:fraud@postgres:5432/fraud
+    volumes:
+      - ./:/project
+    working_dir: /project
+    ports:
+      - "8888:8888"
+      - "4040:4040"
+    depends_on:
+      - redpanda
+      - postgres
+
+  # Live alerts dashboard (phase 3): http://localhost:8501
+  dashboard:
+    build: ./spark
+    mem_limit: 1g
+    command: streamlit run dashboard/app.py --server.port 8501 --server.address 0.0.0.0
+    environment:
+      POSTGRES_URL: postgresql://fraud:fraud@postgres:5432/fraud
+    volumes:
+      - ./:/project
+    working_dir: /project
+    ports:
+      - "8501:8501"
+    depends_on:
+      - postgres
+
+  # ---------- Phase 4 (MLOps): started only with --profile mlops, never with the streaming job ----------
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v2.17.2
+    profiles: ["mlops"]
+    command: mlflow server --host 0.0.0.0 --port 5000 --backend-store-uri /mlflow/mlruns
+    volumes:
+      - ./mlflow:/mlflow
+    ports:
+      - "5000:5000"
+
+  airflow:
+    image: apache/airflow:2.10.3
+    profiles: ["mlops"]
+    mem_limit: 2g
+    command: standalone
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__EXECUTOR: SequentialExecutor
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+      - ./:/project
+    ports:
+      - "8081:8080"
+
+volumes:
+  pgdata:

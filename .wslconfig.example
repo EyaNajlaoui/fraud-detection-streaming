@@ -1,0 +1,6 @@
+# Copy this file to C:\Users\<your-name>\.wslconfig (no extension), then run "wsl --shutdown"
+# in PowerShell and restart Docker Desktop. It limits the RAM Docker can use on a 12 GB laptop.
+[wsl2]
+memory=8GB
+processors=4
+swap=4GB

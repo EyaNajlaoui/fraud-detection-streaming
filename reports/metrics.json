@@ -1,0 +1,102 @@
+{
+  "thresholds_chosen_on_validation": {
+    "xgboost_tuned": 0.09003715217113495,
+    "xgboost_default": 0.05867345631122589,
+    "amount_rule_usd": 254.74
+  },
+  "periods": {
+    "train": {
+      "rows": 1099023,
+      "frauds": 6350,
+      "first_frauds": 642,
+      "start": "2019-01-01 00:00:18",
+      "end": "2020-04-01 21:10:57"
+    },
+    "validation": {
+      "rows": 197652,
+      "frauds": 1156,
+      "first_frauds": 120,
+      "start": "2020-04-01 21:12:52",
+      "end": "2020-06-21 12:13:37"
+    },
+    "test": {
+      "rows": 555719,
+      "frauds": 2145,
+      "first_frauds": 214,
+      "start": "2020-06-21 12:14:25",
+      "end": "2020-12-31 23:59:34"
+    }
+  },
+  "validation": {
+    "xgboost_tuned": {
+      "pr_auc": 0.9834304314386142,
+      "roc_auc": 0.9997813729411258,
+      "recall": 0.9757785467128027,
+      "precision": 0.8275862068965517,
+      "f1": 0.8955934894799524,
+      "first_fraud_recall": 0.9583333333333334,
+      "fraud_amount_caught_share": 0.9959172248385822,
+      "n_alerts": 1363,
+      "cost": 9332.070000000065,
+      "savings_vs_doing_nothing": 607177.51
+    },
+    "xgboost_default": {
+      "pr_auc": 0.9825159057820083,
+      "roc_auc": 0.9997698474857356,
+      "recall": 0.9775086505190311,
+      "precision": 0.8254200146092038,
+      "f1": 0.8950495049504951,
+      "first_fraud_recall": 0.9583333333333334,
+      "fraud_amount_caught_share": 0.9958756845270758,
+      "n_alerts": 1369,
+      "cost": 9387.680000000051,
+      "savings_vs_doing_nothing": 607121.9
+    },
+    "amount_rule": {
+      "recall": 0.7508650519031141,
+      "precision": 0.15444839857651246,
+      "f1": 0.256198347107438,
+      "first_fraud_recall": 0.7916666666666666,
+      "fraud_amount_caught_share": 0.9817531627002454,
+      "n_alerts": 5620,
+      "cost": 39349.35000000009,
+      "savings_vs_doing_nothing": 577160.23
+    }
+  },
+  "test": {
+    "xgboost_tuned": {
+      "pr_auc": 0.9703523681668896,
+      "roc_auc": 0.99930306073044,
+      "recall": 0.9617715617715618,
+      "precision": 0.7793728749527767,
+      "f1": 0.8610183639398998,
+      "first_fraud_recall": 0.8738317757009346,
+      "fraud_amount_caught_share": 0.9852769199378946,
+      "n_alerts": 2647,
+      "cost": 29921.030000000028,
+      "savings_vs_doing_nothing": 1103403.65
+    },
+    "xgboost_default": {
+      "pr_auc": 0.9678833847356773,
+      "roc_auc": 0.999320130566179,
+      "recall": 0.958041958041958,
+      "precision": 0.7673637042569081,
+      "f1": 0.852166701223305,
+      "first_fraud_recall": 0.8551401869158879,
+      "fraud_amount_caught_share": 0.9786297868321372,
+      "n_alerts": 2678,
+      "cost": 37609.3899999999,
+      "savings_vs_doing_nothing": 1095715.29
+    },
+    "amount_rule": {
+      "recall": 0.7342657342657343,
+      "precision": 0.10481133958874027,
+      "f1": 0.18343815513626835,
+      "first_fraud_recall": 0.6682242990654206,
+      "fraud_amount_caught_share": 0.9792260502083127,
+      "n_alerts": 15027,
+      "cost": 98678.63000000012,
+      "savings_vs_doing_nothing": 1034646.0499999998
+    }
+  }
+}

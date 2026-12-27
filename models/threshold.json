@@ -1,0 +1,30 @@
+{
+  "threshold": 0.09003715217113495,
+  "features": [
+    "amt",
+    "city_pop",
+    "hour_of_day",
+    "day_of_week",
+    "is_night",
+    "age",
+    "cat_entertainment",
+    "cat_food_dining",
+    "cat_gas_transport",
+    "cat_grocery_net",
+    "cat_grocery_pos",
+    "cat_health_fitness",
+    "cat_home",
+    "cat_kids_pets",
+    "cat_misc_net",
+    "cat_misc_pos",
+    "cat_personal_care",
+    "cat_shopping_net",
+    "cat_shopping_pos",
+    "cat_travel",
+    "cust_tx_count_1h",
+    "cust_tx_count_24h",
+    "cust_amt_sum_24h",
+    "amt_to_cust_mean",
+    "secs_since_last_tx"
+  ]
+}
