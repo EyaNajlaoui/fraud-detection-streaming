@@ -1,8 +1,8 @@
-"""Phase 1 - Modeling helpers (used by tuning.py, train.py and notebook 03).
+"""Phase 1 - Modeling helpers (used by tuning.py, train.py, scoring.py and notebook 03).
 
     1. load_silver(), split_by_time()     train / validation / test, split by period, never at random
     2. sample_training_rows()             all the frauds + 25% of the legit transactions, with weights
-    3. fit_xgboost()                      early stopping on the PR-AUC of the validation period
+    3. fit_xgboost(), predict_scores(), shap_values()   early stopping on the validation PR-AUC
     4. cost_curve(), choose_threshold()   alert threshold with the lowest business cost
     5. evaluate()                         metrics of a model
     6. choose_rule_amount(), evaluate_rule()   simple rule on the amount, to compare with
@@ -12,6 +12,7 @@ slightly optimistic. Only the test period gives an honest measure of the final m
 """
 import numpy as np
 import pandas as pd
+import xgboost as xgb
 from sklearn.metrics import average_precision_score, roc_auc_score
 from xgboost import XGBClassifier
 
@@ -96,6 +97,17 @@ def fit_xgboost(sample: pd.DataFrame, weights, valid: pd.DataFrame, params: dict
 def predict_scores(model, df: pd.DataFrame) -> np.ndarray:
     """Fraud probability of each row (XGBoost uses its best iteration)."""
     return model.predict_proba(get_x(df))[:, 1].astype("float64")
+
+
+def shap_values(model, df: pd.DataFrame) -> np.ndarray:
+    """SHAP value of each feature (log-odds): above 0, it pushes the score towards fraud.
+
+    XGBoost computes them itself (exact TreeSHAP). The last column, the constant, is dropped.
+    """
+    return model.get_booster().predict(
+        xgb.DMatrix(get_x(df)), pred_contribs=True,
+        iteration_range=(0, model.best_iteration + 1),
+    )[:, :-1]
 
 
 # ---------- Alert threshold ----------

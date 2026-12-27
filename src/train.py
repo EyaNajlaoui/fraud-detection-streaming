@@ -22,10 +22,10 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import shap
-import xgboost as xgb
 
 from src import config, modeling, tuning
 from src.features import MODEL_FEATURES, TARGET
+from src.modeling import shap_values
 
 
 def get_params(train: pd.DataFrame, valid: pd.DataFrame, force_search: bool) -> dict:
@@ -42,17 +42,6 @@ def fit_and_choose_threshold(sample, weights, valid, params):
     scores = modeling.predict_scores(model, valid)
     threshold = modeling.choose_threshold(valid[TARGET], scores, valid["amt"])
     return model, threshold
-
-
-def shap_values(model, df: pd.DataFrame) -> np.ndarray:
-    """SHAP value of each feature (log-odds): above 0, it pushes the score towards fraud.
-
-    XGBoost computes them itself (exact TreeSHAP). The last column, the constant, is dropped.
-    """
-    return model.get_booster().predict(
-        xgb.DMatrix(modeling.get_x(df)), pred_contribs=True,
-        iteration_range=(0, model.best_iteration + 1),
-    )[:, :-1]
 
 
 def shap_report(model, test: pd.DataFrame):
