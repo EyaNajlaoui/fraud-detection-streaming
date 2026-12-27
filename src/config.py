@@ -85,6 +85,8 @@ TRANSACTIONS_TOPIC = os.getenv("TRANSACTIONS_TOPIC", "transactions")
 KAFKA_PACKAGE = "org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.3"
 CHECKPOINT_DIR = ROOT / "checkpoints"
 TRIGGER_SECONDS = int(os.getenv("TRIGGER_SECONDS", "5"))           # one micro-batch every 5 s
+MAX_MESSAGES_PER_BATCH = 5000       # at most this many messages in one micro-batch
+STREAMING_DRIVER_MEMORY = "2g"      # less than in batch: the producer runs in the same 4 GB container
 REPLAY_SPEED = float(os.getenv("REPLAY_SPEED", "200"))             # transactions sent per second
 
 # ---------- Alerts and dashboard (phase 3) ----------
