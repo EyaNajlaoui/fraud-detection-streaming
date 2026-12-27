@@ -1,0 +1,17 @@
+{
+  "params": {
+    "n_estimators": 1000,
+    "learning_rate": 0.10197572782661193,
+    "max_depth": 6,
+    "min_child_weight": 1,
+    "gamma": 0.580299419999736,
+    "subsample": 0.7709366114563174,
+    "colsample_bytree": 0.8508544210939077,
+    "reg_alpha": 0.2933537672726035,
+    "reg_lambda": 1.6455417267445052,
+    "max_delta_step": 2
+  },
+  "valid_pr_auc": 0.9834304314386142,
+  "trees_used": 422,
+  "n_trials": 50
+}
