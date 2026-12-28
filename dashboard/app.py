@@ -8,7 +8,7 @@ import streamlit as st
 
 import queries
 import style
-from views import alerts, model, realtime, test_transaction
+from views import alerts, mlops, model, realtime, test_transaction
 
 PAGES = {
     "Real-time": ":material/monitoring:",
@@ -64,5 +64,4 @@ elif st.session_state.page == "Model & SHAP":
 elif st.session_state.page == "Test a transaction":
     test_transaction.render()
 else:
-    st.markdown(f'<div class="title">{st.session_state.page}</div>', unsafe_allow_html=True)
-    st.info("This page comes in the next step.")
+    mlops.render()

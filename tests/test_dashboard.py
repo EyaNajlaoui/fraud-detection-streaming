@@ -88,3 +88,12 @@ def test_impossible_history_is_refused():
     first_purchase = {**FORM, "count_1h": 0, "count_24h": 0, "sum_24h": 0.0, "usual_amount": 0.0, "minutes": 0.0}
     assert simulator.check(first_purchase) == []
     assert simulator.build_row(first_purchase)["amt_to_cust_mean"].isna().all()
+
+
+def test_feedback_counts_the_decisions(url):  # noqa: F811
+    alerts_sink.write_batch(*batch(), url=url)
+    assert queries.feedback(url=url) == {"confirmed": 0, "false_positives": 0, "waiting": 1}
+    assert queries.latest_reviews(url=url).empty
+    queries.review_alert("a1", "CONFIRMED_FRAUD", url=url)
+    assert queries.feedback(url=url) == {"confirmed": 1, "false_positives": 0, "waiting": 0}
+    assert queries.latest_reviews(url=url)["id"].tolist() == ["a1"]

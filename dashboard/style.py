@@ -60,6 +60,10 @@ table.alerts td.id { font-family:'Space Grotesk',sans-serif; font-weight:700; co
 .cell { border-radius:12px; padding:18px 8px; text-align:center; }
 .cell b { display:block; font-family:'Space Grotesk',sans-serif; font-size:24px; }
 .imp { display:grid; grid-template-columns:190px 1fr 44px; gap:10px; align-items:center; font-size:13px; margin-top:12px; }
+.panel { margin-top:16px; }
+.steps { display:flex; flex-wrap:wrap; gap:10px; margin-top:14px; }
+.step { flex:1 1 150px; border:1px dashed #C7CEE3; border-radius:12px; padding:14px; font-size:12px; color:#5B6275; }
+.step b { display:block; font-size:14px; color:#111827; margin:4px 0; }
 table.compare { width:100%; background:#FFFFFF; border-radius:16px; font-size:14px; }
 </style>
 """
@@ -215,4 +219,35 @@ def result(outcome: dict, threshold: float) -> str:
         '<div class="h2" style="font-size:14px;margin-bottom:10px">What drives the score (SHAP)</div>'
         f'{shap_bars(outcome["shap"])}'
         '<div class="note" style="font-size:12px">Orange pushes toward “fraud”. Blue pushes toward “normal”.</div>' + SPACE
+    )
+
+
+def reviews_table(reviews, statuses: dict) -> str:
+    head = '<div class="card panel"><div class="h2">Latest decisions</div>'
+    if reviews.empty:
+        return head + '<p class="note">No decision yet. Review an alert on the Alerts page.</p></div>'
+    rows = "".join(
+        f'<tr><td class="id">{escape(row.id)}</td><td>{row.reviewed}</td><td>&#36;{row.amount:,.2f}</td>'
+        f"<td><b>{row.score:.2f}</b></td><td>{statuses[row.status]}</td></tr>"
+        for row in reviews.itertuples(index=False)
+    )
+    return (
+        head + '<table class="alerts"><tr><th>ID</th><th>Reviewed</th><th>Amount</th><th>Score</th><th>Decision</th></tr>'
+        f"{rows}</table></div>"
+    )
+
+
+def roadmap() -> str:
+    """The retraining pipeline of phase 4: shown as planned, with no invented run, date or version."""
+    steps = [
+        ("Collect feedback", "reviewed alerts from PostgreSQL"), ("Build the dataset", "features + new labels"),
+        ("Train XGBoost", "run tracked in MLflow"), ("Evaluate", "compare with the current model"),
+        ("Publish", "only if it is better"),
+    ]
+    boxes = "".join(
+        f'<div class="step">0{number}<b>{name}</b>{detail}</div>' for number, (name, detail) in enumerate(steps, 1)
+    )
+    return (
+        '<div class="card panel"><div class="h2">Weekly retraining (Airflow, MLflow)</div>'
+        f'<div class="note">Coming in phase 4: not built yet.</div><div class="steps">{boxes}</div></div>'
     )

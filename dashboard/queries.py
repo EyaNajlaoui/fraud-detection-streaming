@@ -186,3 +186,23 @@ def review_alert(trans_num: str, status: str, url: str = None) -> None:
                            (status, trans_num))
     finally:
         conn.close()
+
+
+# ---------- Page MLOps ----------
+def feedback(url: str = None) -> dict:
+    """What the analyst has decided so far: the labels the retraining of phase 4 will use."""
+    row = read("""
+        SELECT COUNT(*) FILTER (WHERE status = 'CONFIRMED_FRAUD') AS confirmed,
+               COUNT(*) FILTER (WHERE status = 'FALSE_POSITIVE') AS false_positives,
+               COUNT(*) FILTER (WHERE status = 'NEW') AS waiting
+        FROM fraud_alerts
+    """, url=url).iloc[0]
+    return {name: int(value) for name, value in row.items()}
+
+
+def latest_reviews(limit: int = 8, url: str = None) -> pd.DataFrame:
+    return read("""
+        SELECT left(trans_num, 8) AS id, to_char(reviewed_at AT TIME ZONE %s, 'DD Mon HH24:MI') AS reviewed,
+               amount::float AS amount, fraud_score AS score, status
+        FROM fraud_alerts WHERE reviewed_at IS NOT NULL ORDER BY reviewed_at DESC LIMIT %s
+    """, (TIMEZONE, limit), url=url)
