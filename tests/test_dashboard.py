@@ -7,10 +7,13 @@ import sys
 import pytest
 
 from src import alerts_sink, config
+from src.features import MODEL_FEATURES
 from tests.test_alerts_sink import batch, url  # noqa: F401  (url is a fixture)
 
 sys.path.insert(0, str(config.ROOT / "dashboard"))
 import queries  # noqa: E402
+import results  # noqa: E402
+import simulator  # noqa: E402
 
 
 def test_live_only_when_transactions_are_recent():
@@ -51,3 +54,37 @@ def test_analyst_decision_is_saved(url):  # noqa: F811
     assert queries.alert_detail("a1", url=url)["status"] == "FALSE_POSITIVE"
     with pytest.raises(ValueError):
         queries.review_alert("a1", "NEW", url=url)
+
+
+def test_confusion_matrix_matches_the_saved_results():
+    metrics = results.load_metrics()
+    cases = results.confusion(metrics)
+    period, model = metrics["periods"]["test"], metrics["test"]["xgboost_tuned"]
+    assert sum(cases.values()) == period["rows"]
+    assert cases["caught"] + cases["false_alerts"] == model["n_alerts"]
+    assert cases["caught"] / model["n_alerts"] == pytest.approx(model["precision"])
+
+
+FORM = {
+    "amt": 900.0, "category": "shopping_net", "hour": 23, "day": "Sunday", "age": 40, "city_pop": 1000,
+    "count_1h": 1, "count_24h": 3, "sum_24h": 1500.0, "usual_amount": 60.0, "minutes": 10.0,
+}
+
+
+def test_form_gives_the_features_of_the_model():
+    row = simulator.build_row(FORM)
+    assert list(row.columns) == MODEL_FEATURES
+    first = row.iloc[0]
+    assert (first["day_of_week"], first["is_night"], first["cat_shopping_net"]) == (6, 1, 1)
+    assert (first["amt_to_cust_mean"], first["secs_since_last_tx"]) == (15.0, 600.0)
+    assert simulator.to_form(first) == FORM
+
+
+def test_impossible_history_is_refused():
+    assert simulator.check(FORM) == []
+    assert simulator.check({**FORM, "count_1h": 5})
+    assert simulator.check({**FORM, "sum_24h": 0.0})
+    assert simulator.check({**FORM, "minutes": 2000.0})
+    first_purchase = {**FORM, "count_1h": 0, "count_24h": 0, "sum_24h": 0.0, "usual_amount": 0.0, "minutes": 0.0}
+    assert simulator.check(first_purchase) == []
+    assert simulator.build_row(first_purchase)["amt_to_cust_mean"].isna().all()
