@@ -1,8 +1,12 @@
 """Phase 2 - Real-time scoring with Spark Structured Streaming.
 
-Version 4: read the topic, parse the JSON, add the features of the row (same function as in batch) and the
-history of the card (customer_state.py), score the transactions (scoring.py) and show the alerts in the
-console, one micro-batch every config.TRIGGER_SECONDS seconds. The checkpoint and the metrics come next.
+Read the topic, parse the JSON, add the features of the row (same function as in batch) and the history
+of the card (customer_state.py), score the transactions (scoring.py), then show the alerts in the console
+and add one line to reports/stream_metrics.csv. One micro-batch every config.TRIGGER_SECONDS seconds.
+
+The checkpoint keeps the position in the topic and the card states: after a stop, the job continues where
+it was. It belongs to ONE topic: if the topic is deleted or created again, delete the checkpoint too:
+      docker compose exec spark rm -rf checkpoints/transactions
 
 Run:  docker compose exec spark python -m src.streaming_job
       (Ctrl+C stops it)
@@ -12,6 +16,8 @@ import argparse
 import signal
 import threading
 import time
+import warnings
+from typing import Callable, Optional
 
 import pandas as pd
 from pyspark.sql import DataFrame, SparkSession
@@ -68,10 +74,45 @@ def parse_messages(raw: DataFrame) -> DataFrame:
     )
 
 
-def show_alerts(scored: pd.DataFrame, batch_id: int) -> None:
-    """Print the alerts of the micro-batch, riskiest first, with only the last 4 digits of the card."""
+def batch_metrics(scored: pd.DataFrame, batch_id: int) -> dict:
+    """Summary of the micro-batch. Latency = time when the scores are ready - time when it was sent."""
+    now = pd.Timestamp.now("UTC").tz_localize(None)   # sent_at is in UTC too
+    alerts = scored[scored["risk_level"].notna()]
+    return {
+        "batch_id": batch_id,
+        "processed_at": now.strftime("%Y-%m-%d %H:%M:%S"),
+        "transactions": len(scored),
+        "alerts": len(alerts),
+        "alerted_amount": round(alerts["amt"].sum(), 2),
+        "avg_latency_s": round((now - scored["sent_at"]).dt.total_seconds().mean(), 2),
+    }
+
+
+def save_metrics(metrics: dict) -> None:
+    """Add the line of the micro-batch to the CSV file.
+
+    After a crash, Spark runs the unfinished micro-batch again with the same number: its old line is
+    replaced, not duplicated. With a new checkpoint the numbers restart at 0, so the file does too.
+    """
+    lines = pd.DataFrame([metrics])
+    try:
+        if config.STREAM_METRICS_PATH.exists():
+            old = pd.read_csv(config.STREAM_METRICS_PATH)
+            old = old[old["batch_id"] < metrics["batch_id"]]
+            lines = pd.concat([old, lines]) if len(old) else lines
+        lines.to_csv(config.STREAM_METRICS_PATH, index=False)
+    except OSError as error:   # for example the file is open in Excel: the detection must go on
+        print(f"metrics of batch {metrics['batch_id']} not saved: {error}", flush=True)
+
+
+def show_alerts(scored: pd.DataFrame, metrics: dict) -> None:
+    """Print the summary and the alerts, riskiest first, with only the last 4 digits of the card."""
+    latency = f"{metrics['avg_latency_s']:.1f} s" if metrics["transactions"] else "-"   # empty micro-batch
+    print(
+        f"\nbatch {metrics['batch_id']}: {metrics['transactions']:,} transactions, {metrics['alerts']} alerts, "
+        f"${metrics['alerted_amount']:,.2f} alerted, average latency {latency}", flush=True,
+    )
     alerts = scored[scored["risk_level"].notna()].sort_values("fraud_score", ascending=False)
-    print(f"\nbatch {batch_id}: {len(scored):,} transactions, {len(alerts)} alerts", flush=True)
     if len(alerts):
         alerts = alerts.assign(card_last4=alerts["cc_num"].astype(str).str[-4:])
         columns = ["trans_ts", "card_last4", "category", "amt", "cust_amt_sum_24h", "fraud_score", "risk_level", "main_reason", "is_fraud"]
@@ -87,19 +128,30 @@ def wait_until_stopped(query: StreamingQuery) -> None:
         pass
     if stop.is_set():
         print("stopping after the current micro-batch...", flush=True)
+        # Spark adds a progress report when a micro-batch is finished and saved in the checkpoint
+        finished = len(query.recentProgress)
         deadline = time.monotonic() + 30
-        while query.isActive and query.status["isTriggerActive"] and time.monotonic() < deadline:
+        while (
+            query.isActive and query.status["isTriggerActive"]
+            and len(query.recentProgress) == finished and time.monotonic() < deadline
+        ):
             time.sleep(0.05)
         query.stop()
     elif query.exception():
         raise query.exception()
 
 
-def main(available_now: bool = False) -> None:
+def main(available_now: bool = False, after_batch: Optional[Callable] = None) -> None:
+    """after_batch(scored, batch_id) is called at the end of each micro-batch (used by check_streaming.py)."""
     if not config.SNAPSHOT_PATH.exists():
         raise SystemExit("Card snapshot missing. Build it with:\ndocker compose exec spark python -m src.customer_state")
 
+    # Spark 3.5 itself triggers a pandas FutureWarning at each micro-batch, in its own code. Hide only this
+    # type of warning: here for this process, below (PYTHONWARNINGS) for the Python workers of Spark.
+    warnings.filterwarnings("ignore", category=FutureWarning)
+
     spark = get_spark("klyrisk-streaming", {
+        "spark.executorEnv.PYTHONWARNINGS": "ignore::FutureWarning",
         "spark.jars.packages": config.KAFKA_PACKAGE,              # downloaded on the first run
         "spark.driver.memory": config.STREAMING_DRIVER_MEMORY,
         "spark.sql.shuffle.partitions": config.STATE_PARTITIONS,
@@ -113,11 +165,24 @@ def main(available_now: bool = False) -> None:
 
     def process_batch(batch: DataFrame, batch_id: int) -> None:
         # toPandas() runs the whole micro-batch, once. It is small (MAX_MESSAGES_PER_BATCH at most).
-        show_alerts(scoring.score_transactions(batch.toPandas(), scorer), batch_id)
+        scored = scoring.score_transactions(batch.toPandas(), scorer)
+        metrics = batch_metrics(scored, batch_id)
+        show_alerts(scored, metrics)
+        save_metrics(metrics)
+        if after_batch:
+            after_batch(scored, batch_id)
 
     trigger = {"availableNow": True} if available_now else {"processingTime": f"{config.TRIGGER_SECONDS} seconds"}
-    query = transactions.writeStream.foreachBatch(process_batch).trigger(**trigger).start()
-    print(f"streaming started on '{config.TRANSACTIONS_TOPIC}' (Ctrl+C to stop)", flush=True)
+    resumed = (config.CHECKPOINT_DIR / "commits").exists()
+    query = (
+        transactions.writeStream.queryName("klyrisk_scoring")   # name shown in the Spark UI
+        .foreachBatch(process_batch)
+        .option("checkpointLocation", str(config.CHECKPOINT_DIR))
+        .trigger(**trigger)
+        .start()
+    )
+    start = "resuming from the checkpoint" if resumed else "first start, no checkpoint yet"
+    print(f"streaming started on '{config.TRANSACTIONS_TOPIC}': {start} (Ctrl+C to stop)", flush=True)
     wait_until_stopped(query)
     spark.stop()
 

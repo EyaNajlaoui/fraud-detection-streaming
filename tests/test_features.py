@@ -12,15 +12,6 @@ import pytest
 from pyspark.sql import functions as F
 
 from src import config, features
-from src.spark_session import get_spark
-
-
-@pytest.fixture(scope="session")
-def spark():
-    session = get_spark("tests")
-    session.conf.set("spark.sql.shuffle.partitions", 1)   # tiny data: faster
-    yield session
-    session.stop()
 
 
 # One valid line of the CSV. Each test changes only what it needs.
