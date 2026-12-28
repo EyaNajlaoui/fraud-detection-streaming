@@ -131,3 +131,58 @@ def stream_state(running: bool, age) -> tuple:
     if running:
         return "WAITING", f"No new transactions · Last update: {ago(age)}"
     return "OFFLINE", f"Stream stopped · Last update: {ago(age)}"
+
+
+# ---------- Page Alerts ----------
+STATUSES = {"NEW": "New", "CONFIRMED_FRAUD": "Fraud confirmed", "FALSE_POSITIVE": "False positive"}
+ORDERS = {"Newest": "created_at DESC, alert_id DESC", "Highest score": "fraud_score DESC, alert_id DESC"}
+
+
+def alert_filters(risk=None, category=None, status=None, min_amount=0.0) -> tuple:
+    """WHERE clause and its parameters. None means "all"."""
+    clauses, params = ["amount >= %s"], [min_amount]
+    for column, value in (("risk_level", risk), ("category", category), ("status", status)):
+        if value:
+            clauses.append(f"{column} = %s")   # column names are fixed above, values are parameters
+            params.append(value)
+    return " AND ".join(clauses), params
+
+
+def alerts(order: str = "Newest", limit: int = 10, url: str = None, **filters) -> tuple:
+    """(first alerts matching the filters, total number of matches)."""
+    where, params = alert_filters(**filters)
+    rows = read(f"""
+        SELECT trans_num, to_char(trans_ts, 'DD Mon HH24:MI') AS time, category, amount::float AS amount,
+               fraud_score AS score, risk_level AS risk, status
+        FROM fraud_alerts WHERE {where} ORDER BY {ORDERS[order]} LIMIT %s
+    """, (*params, limit), url=url)
+    total = read(f"SELECT COUNT(*) AS n FROM fraud_alerts WHERE {where}", tuple(params), url=url)["n"].iloc[0]
+    return rows, int(total)
+
+
+def alert_categories(url: str = None) -> list:
+    return read("SELECT DISTINCT category FROM fraud_alerts ORDER BY category", url=url)["category"].tolist()
+
+
+def alert_detail(trans_num: str, url: str = None):
+    """Everything about one alert, or None. The simulation label (is_fraud_label) is never read:
+    a real analyst does not know the answer."""
+    rows = read("""
+        SELECT trans_num, to_char(trans_ts, 'DD Mon YYYY, HH24:MI:SS') AS time, card_last4, merchant, category,
+               amount::float AS amount, distance_km, fraud_score AS score, risk_level AS risk, shap_values, status
+        FROM fraud_alerts WHERE trans_num = %s
+    """, (trans_num,), url=url)
+    return None if rows.empty else rows.iloc[0].to_dict()
+
+
+def review_alert(trans_num: str, status: str, url: str = None) -> None:
+    """Save the decision of the analyst."""
+    if status not in ("CONFIRMED_FRAUD", "FALSE_POSITIVE"):
+        raise ValueError(f"unknown decision: {status}")
+    conn = psycopg2.connect(url or config.POSTGRES_URL, connect_timeout=3)
+    try:
+        with conn, conn.cursor() as cursor:
+            cursor.execute("UPDATE fraud_alerts SET status = %s, reviewed_at = now() WHERE trans_num = %s",
+                           (status, trans_num))
+    finally:
+        conn.close()

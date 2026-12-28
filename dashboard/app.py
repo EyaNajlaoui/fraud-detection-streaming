@@ -8,7 +8,7 @@ import streamlit as st
 
 import queries
 import style
-from views import realtime
+from views import alerts, realtime
 
 PAGES = {
     "Real-time": ":material/monitoring:",
@@ -57,6 +57,8 @@ with st.sidebar:
 
 if st.session_state.page == "Real-time":
     realtime.render(open_alerts)
+elif st.session_state.page == "Alerts":
+    alerts.render()
 else:
     st.markdown(f'<div class="title">{st.session_state.page}</div>', unsafe_allow_html=True)
     st.info("This page comes in the next step.")

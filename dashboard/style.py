@@ -46,6 +46,15 @@ table.alerts td.id { font-family:'Space Grotesk',sans-serif; font-weight:700; co
 .badge { padding:4px 10px; border-radius:999px; font-size:12px; font-weight:700; }
 .HIGH { background:#FFEDD5; color:#9A3412; }
 .MEDIUM { background:#FEF3C7; color:#854D0E; }
+.th { font-size:12px; font-weight:700; color:#5B6275; }
+.td { font-size:13px; padding-bottom:14px; white-space:nowrap; }
+.score { font-family:'Space Grotesk',sans-serif; font-size:44px; font-weight:700; color:#0B1033; }
+.facts { display:grid; grid-template-columns:1fr 1fr; gap:10px 14px; font-size:13px; margin:6px 0 14px; }
+.facts span { display:block; color:#5B6275; }
+.shap { font-size:13px; margin-bottom:9px; }
+.shap div:first-child { display:flex; justify-content:space-between; }
+.track { height:8px; background:#F0F2F8; border-radius:4px; margin-top:4px; overflow:hidden; }
+.track div { height:100%; border-radius:4px; }
 </style>
 """
 
@@ -97,3 +106,37 @@ def alerts_table(alerts) -> str:
         for row in alerts.itertuples(index=False)
     )
     return f'<table class="alerts"><tr><th>ID</th><th>Detected at</th><th>Score</th><th>Risk</th></tr>{rows}</table>'
+
+
+def shap_bars(values: list) -> str:
+    """Orange pushes the score towards fraud, blue towards normal. Width relative to the strongest."""
+    biggest = max((abs(item["value"]) for item in values), default=0) or 1
+    return "".join(
+        f'<div class="shap"><div><span>{escape(item["feature"].capitalize())}</span><b>{item["value"]:+.2f}</b></div>'
+        f'<div class="track"><div style="width:{abs(item["value"]) / biggest:.0%};'
+        f'background:{"#F08A4B" if item["value"] > 0 else "#7B93F5"}"></div></div></div>'
+        for item in values
+    )
+
+
+def alert_detail(alert: dict) -> str:
+    # Every merchant of the simulated data starts with "fraud_", fraud or not: not shown to the analyst
+    merchant = escape(alert["merchant"].removeprefix("fraud_"))
+    distance = alert["distance_km"]
+    facts = [
+        ("Card", f'•••• {escape(alert["card_last4"])}'),
+        ("Amount", f'&#36;{alert["amount"]:,.2f}'),
+        ("Merchant", merchant),
+        ("Category", escape(alert["category"])),
+        ("Transaction time", alert["time"]),
+        ("Distance from home", "—" if distance is None or distance != distance else f"{distance:.0f} km"),
+    ]
+    grid = "".join(f"<div><span>{label}</span><b>{value}</b></div>" for label, value in facts)
+    return (
+        f'<div class="head"><div class="h2">Details {escape(alert["trans_num"][:8])}</div>'
+        f'<span class="badge {alert["risk"]}">{alert["risk"].title()}</span></div>'
+        f'<div><span class="score">{alert["score"]:.2f}</span> <span class="note">fraud probability</span></div>'
+        f'<div class="facts">{grid}</div><div class="h2" style="font-size:14px;margin-bottom:10px">Why this score? (SHAP values)</div>'
+        f'{shap_bars(alert["shap_values"] or [])}'
+        '<div class="note" style="font-size:12px">Orange pushes toward “fraud”. Blue pushes toward “normal”.</div>'
+    )
