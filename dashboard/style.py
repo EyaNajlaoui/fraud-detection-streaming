@@ -1,0 +1,99 @@
+"""Design of the Klyrisk prototype: colours, fonts, cards and icons."""
+from html import escape
+
+CSS = """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap');
+.stApp { background:#F5F6FA; color:#111827; font-family:Inter,sans-serif; }
+header[data-testid="stHeader"] { background:transparent; }
+.block-container { padding-top:2.2rem; max-width:1400px; }
+section[data-testid="stSidebar"] { background:#0B1033; }
+section[data-testid="stSidebar"] * { color:#FFFFFF; }
+section[data-testid="stSidebar"] button { justify-content:flex-start; border:none; border-radius:10px; min-height:44px; }
+section[data-testid="stSidebar"] button[kind="secondary"] { background:transparent; }
+section[data-testid="stSidebar"] button[kind="secondary"] * { color:#B9C2E8; }
+section[data-testid="stSidebar"] button[kind="secondary"]:hover { background:rgba(255,255,255,0.08); }
+section[data-testid="stSidebar"] button[kind="primary"] { background:#4361EE; }
+.brand { display:flex; align-items:center; gap:10px; margin-bottom:18px; }
+.brand b { font-family:'Space Grotesk',sans-serif; font-size:21px; display:block; line-height:1.1; }
+.brand span { font-size:12px; color:#A9B4E6 !important; }
+.status { background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.08); border-radius:12px; padding:14px; font-size:13px; line-height:1.9; margin-top:24px; }
+.title { font-family:'Space Grotesk',sans-serif; font-size:30px; font-weight:700; color:#0B1033; line-height:1.2; }
+.sub { font-size:14px; color:#5B6275; margin-top:4px; }
+.head { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; }
+.pill { display:flex; align-items:center; gap:8px; background:#FFFFFF; border:1px solid #E5E8F0; border-radius:999px; padding:8px 16px; font-size:13px; }
+.dot { width:9px; height:9px; border-radius:50%; display:inline-block; }
+.pulse { animation:pulse 1.2s ease-in-out infinite alternate; }
+@keyframes pulse { from { opacity:.3 } to { opacity:1 } }
+@media (prefers-reduced-motion: reduce) { .pulse { animation:none } }
+.cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:16px; margin:8px 0; }
+.card { background:#FFFFFF; border:1px solid #E5E8F0; border-radius:16px; padding:18px 20px; }
+.icon { width:40px; height:40px; border-radius:10px; display:flex; align-items:center; justify-content:center; background:#EEF1FE; color:#4361EE; }
+.icon.orange { background:#FFF1E6; color:#C2410C; }
+.label { font-size:13px; color:#5B6275; margin-top:14px; }
+.value { font-family:'Space Grotesk',sans-serif; font-size:32px; font-weight:700; color:#0B1033; margin-top:4px; }
+.value.orange { color:#C2410C; }
+.note { font-size:13px; color:#5B6275; }
+.h2 { font-family:'Space Grotesk',sans-serif; font-size:18px; font-weight:700; color:#0B1033; }
+.legend { font-size:12px; color:#5B6275; }
+[data-testid="stColumn"] [data-testid="stVerticalBlockBorderWrapper"], [data-testid="column"] [data-testid="stVerticalBlockBorderWrapper"] { background:#FFFFFF; border-radius:16px; }
+table.alerts { width:100%; border-collapse:collapse; font-size:14px; border:none; }
+table.alerts th, table.alerts td, table.alerts tr { border:none !important; }
+table.alerts th { text-align:left; font-size:12px; color:#5B6275; padding:8px 6px; }
+table.alerts td { padding:11px 6px; }
+table.alerts tr + tr td { border-top:1px solid #EDEFF5 !important; }
+table.alerts td.id { font-family:'Space Grotesk',sans-serif; font-weight:700; color:#4361EE; }
+.badge { padding:4px 10px; border-radius:999px; font-size:12px; font-weight:700; }
+.HIGH { background:#FFEDD5; color:#9A3412; }
+.MEDIUM { background:#FEF3C7; color:#854D0E; }
+</style>
+"""
+
+_PATHS = {
+    "pulse": '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>',
+    "bell": '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+    "shield": '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/>',
+    "clock": '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+}
+
+LOGO = (
+    '<div class="brand"><svg width="36" height="36" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#4361EE"/>'
+    '<circle cx="14.5" cy="14.5" r="6" stroke="#fff" stroke-width="2.6" fill="none"/>'
+    '<path d="M19 19l5 5" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>'
+    '<div><b>Klyrisk</b><span>See risk clearly</span></div></div>'
+)
+
+_BADGE_COLORS = {"LIVE": "#16A34A", "WAITING": "#D97706", "OFFLINE": "#94A3B8"}
+
+
+def icon(name: str) -> str:
+    return (
+        '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
+        f'stroke-linecap="round" stroke-linejoin="round">{_PATHS[name]}</svg>'
+    )
+
+
+def header(title: str, subtitle: str, badge: str, text: str) -> str:
+    pulse = " pulse" if badge == "LIVE" else ""
+    return (
+        f'<div class="head"><div><div class="title">{title}</div><div class="sub">{subtitle}</div></div>'
+        f'<div class="pill"><span class="dot{pulse}" style="background:{_BADGE_COLORS[badge]}"></span>'
+        f'<b>{badge}</b> {text}</div></div>'
+    )
+
+
+def card(icon_name: str, label: str, value: str, note: str, orange: bool = False) -> str:
+    tone = " orange" if orange else ""
+    return (
+        f'<div class="card"><div class="icon{tone}">{icon(icon_name)}</div><div class="label">{label}</div>'
+        f'<div class="value{tone}">{value}</div><div class="note">{note}</div></div>'
+    )
+
+
+def alerts_table(alerts) -> str:
+    rows = "".join(
+        f'<tr><td class="id">{escape(row.id)}</td><td>{row.time}</td><td><b>{row.score:.2f}</b></td>'
+        f'<td><span class="badge {row.risk}">{row.risk.title()}</span></td></tr>'
+        for row in alerts.itertuples(index=False)
+    )
+    return f'<table class="alerts"><tr><th>ID</th><th>Detected at</th><th>Score</th><th>Risk</th></tr>{rows}</table>'

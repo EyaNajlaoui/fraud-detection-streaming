@@ -1,39 +1,62 @@
-"""Phase 3 - Klyrisk, the live fraud alerts dashboard (Streamlit frontend).
+"""Klyrisk, the live fraud alerts dashboard (Streamlit).
 
 Run: docker compose up -d dashboard   ->   http://localhost:8501
 
-Planned pages (same as the design prototype):
-    1. Real-time: KPIs (transactions / minute, alerts last hour, detected fraud rate, scoring
-       latency), transactions-per-minute chart, latest alerts.
-    2. Alerts: table of fraud_alerts with filters (risk level, category, minimum amount), SHAP
-       explanation of the selected alert, "Confirm fraud" / "False positive" buttons
-       (update fraud_alerts.status, used by the retraining in phase 4).
-    3. Model & SHAP: PR-AUC, recall, precision, F1, confusion matrix, global SHAP importance
-       (reports/metrics.json and reports/shap_importance.csv).
-    4. Test a transaction: form (category, amount, hour, distance...) scored with scoring.py.
-    5. MLOps: model versions and runs from MLflow, last Airflow retraining.
-
-TODO (phase 3): replace the placeholders with real queries on fraud_alerts and stream_metrics.
+Files: queries.py (the data), style.py (the design), views/ (the pages).
 """
-import os
-
 import streamlit as st
 
-POSTGRES_URL = os.getenv("POSTGRES_URL", "postgresql://fraud:fraud@localhost:5432/fraud")
-REFRESH_SECONDS = 5
+import queries
+import style
+from views import realtime
 
-st.set_page_config(page_title="Klyrisk", layout="wide")
-st.title("Klyrisk")
-st.caption("See risk clearly — card transactions scored in real time by Spark + XGBoost, explained with SHAP.")
+PAGES = {
+    "Real-time": ":material/monitoring:",
+    "Alerts": ":material/notifications:",
+    "Model & SHAP": ":material/bar_chart:",
+    "Test a transaction": ":material/tune:",
+    "MLOps": ":material/autorenew:",
+}
 
-col1, col2, col3, col4 = st.columns(4)
-col1.metric("Transactions / minute", "—")
-col2.metric("Alerts (last hour)", "—")
-col3.metric("Detected fraud rate", "—")
-col4.metric("Scoring latency", "—")
+st.set_page_config(page_title="Klyrisk", page_icon="🔎", layout="wide")
+st.markdown(style.CSS, unsafe_allow_html=True)
+st.session_state.setdefault("page", "Real-time")
 
-st.subheader("Latest alerts")
-st.info("Phase 3: this table will read the latest rows of fraud_alerts in PostgreSQL.")
 
-st.subheader("Last 30 minutes")
-st.info("Phase 3: this chart will read stream_metrics.")
+def go(page: str) -> None:
+    st.session_state.page = page
+
+
+def open_alerts() -> None:
+    go("Alerts")
+    st.rerun()
+
+
+@st.fragment(run_every=5)
+def pipeline_status() -> None:
+    services = [
+        ("Redpanda", queries.redpanda_up()),
+        ("Spark streaming", queries.streaming_running()),
+        ("PostgreSQL", queries.postgres_up()),
+    ]
+    lines = "".join(
+        f'<div><span style="color:{"#5EE0A8" if up else "#FFB26B"} !important">●</span> '
+        f'{name}: {"running" if up else "stopped"}</div>'
+        for name, up in services
+    )
+    st.markdown(f'<div class="status"><b>Pipeline status</b>{lines}</div>', unsafe_allow_html=True)
+
+
+with st.sidebar:
+    st.markdown(style.LOGO, unsafe_allow_html=True)
+    for name, icon in PAGES.items():
+        active = st.session_state.page == name
+        st.button(name, icon=icon, type="primary" if active else "secondary",
+                  use_container_width=True, on_click=go, args=(name,))
+    pipeline_status()
+
+if st.session_state.page == "Real-time":
+    realtime.render(open_alerts)
+else:
+    st.markdown(f'<div class="title">{st.session_state.page}</div>', unsafe_allow_html=True)
+    st.info("This page comes in the next step.")
