@@ -7,7 +7,7 @@ three times on it:
   3. until the end of the topic
 Then compares the results with the batch ones (silver features + scoring functions of phase 1).
 
-The topic `transactions`, its checkpoint and reports/stream_metrics.csv are not touched.
+The topic `transactions`, its checkpoint, reports/stream_metrics.csv and PostgreSQL are not touched.
 
 Run:  docker compose exec spark python -m src.check_streaming
 """
@@ -47,7 +47,7 @@ def run_job(folder: Path, stop: str) -> None:
             os.kill(os.getpid(), signal.SIGKILL)   # results are ready, but Spark has not validated the batch
         first_batch = False
 
-    streaming_job.main(available_now=stop == "end", after_batch=after_batch)
+    streaming_job.main(available_now=stop == "end", after_batch=after_batch, write_db=False)
 
 
 def start_job(folder: Path, stop: str, env: dict) -> None:

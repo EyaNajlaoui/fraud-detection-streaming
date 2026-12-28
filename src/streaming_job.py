@@ -1,8 +1,8 @@
 """Phase 2 - Real-time scoring with Spark Structured Streaming.
 
 Read the topic, parse the JSON, add the features of the row (same function as in batch) and the history
-of the card (customer_state.py), score the transactions (scoring.py), then show the alerts in the console
-and add one line to reports/stream_metrics.csv. One micro-batch every config.TRIGGER_SECONDS seconds.
+of the card (customer_state.py), score the transactions (scoring.py), save the alerts and the metrics in
+PostgreSQL (alerts_sink.py), show the alerts in the console and add one line to reports/stream_metrics.csv. One micro-batch every config.TRIGGER_SECONDS seconds.
 
 The checkpoint keeps the position in the topic and the card states: after a stop, the job continues where
 it was. It belongs to ONE topic: if the topic is deleted or created again, delete the checkpoint too:
@@ -27,7 +27,7 @@ from pyspark.sql.types import (
     DoubleType, IntegerType, LongType, StringType, StructField, StructType,
 )
 
-from src import config, customer_state, features, scoring
+from src import alerts_sink, config, customer_state, features, scoring
 from src.spark_session import get_spark
 
 # Fields of the JSON sent by producer.py. cc_num is a LONG, never a double: a card number has up to
@@ -141,14 +141,18 @@ def wait_until_stopped(query: StreamingQuery) -> None:
         raise query.exception()
 
 
-def main(available_now: bool = False, after_batch: Optional[Callable] = None) -> None:
-    """after_batch(scored, batch_id) is called at the end of each micro-batch (used by check_streaming.py)."""
+def main(available_now: bool = False, after_batch: Optional[Callable] = None, write_db: bool = True) -> None:
+    """after_batch(scored, batch_id) is called at the end of each micro-batch (used by check_streaming.py).
+    write_db=False leaves PostgreSQL untouched (check_streaming.py too)."""
     if not config.SNAPSHOT_PATH.exists():
         raise SystemExit("Card snapshot missing. Build it with:\ndocker compose exec spark python -m src.customer_state")
 
     # Spark 3.5 itself triggers a pandas FutureWarning at each micro-batch, in its own code. Hide only this
     # type of warning: here for this process, below (PYTHONWARNINGS) for the Python workers of Spark.
     warnings.filterwarnings("ignore", category=FutureWarning)
+
+    if write_db:
+        alerts_sink.ensure_tables()   # fail now, not in the middle of a batch
 
     spark = get_spark("klyrisk-streaming", {
         "spark.executorEnv.PYTHONWARNINGS": "ignore::FutureWarning",
@@ -167,6 +171,8 @@ def main(available_now: bool = False, after_batch: Optional[Callable] = None) ->
         # toPandas() runs the whole micro-batch, once. It is small (MAX_MESSAGES_PER_BATCH at most).
         scored = scoring.score_transactions(batch.toPandas(), scorer)
         metrics = batch_metrics(scored, batch_id)
+        if write_db:
+            alerts_sink.write_batch(scored, metrics)
         show_alerts(scored, metrics)
         save_metrics(metrics)
         if after_batch:

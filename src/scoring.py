@@ -1,7 +1,8 @@
 """Phase 2-3 - Scoring.
 
 Loads the model and the thresholds of phase 1, then gives each transaction a score, a risk level and,
-for the alerts only, the main reason. The inputs and the scores come from modeling.py, exactly like in
+for the alerts only, the main reason
+and the strongest SHAP values. The inputs and the scores come from modeling.py, exactly like in
 train.py: same 25 features, same order.
 """
 import json
@@ -57,20 +58,37 @@ def risk_levels(scores, threshold: float, high_risk_threshold: float) -> np.ndar
     return levels
 
 
-def main_reasons(contributions: np.ndarray) -> np.ndarray:
-    """Feature that pushes each score the most towards fraud (highest SHAP value)."""
+def group_contributions(contributions: np.ndarray) -> pd.DataFrame:
+    """SHAP values by reason: the 14 category columns are added into one."""
     table = pd.DataFrame(contributions, columns=MODEL_FEATURES)
     table["category"] = table[CATEGORY_FEATURES].sum(axis=1)
-    return table.drop(columns=CATEGORY_FEATURES).idxmax(axis=1).map(REASONS).to_numpy()
+    return table.drop(columns=CATEGORY_FEATURES)
+
+
+def main_reasons(contributions: np.ndarray) -> np.ndarray:
+    """Feature that pushes each score the most towards fraud (highest SHAP value)."""
+    return group_contributions(contributions).idxmax(axis=1).map(REASONS).to_numpy()
+
+
+def top_contributions(contributions: np.ndarray, n: int = 5) -> list:
+    """For each transaction, the n strongest SHAP values (towards fraud or towards legit)."""
+    result = []
+    for _, row in group_contributions(contributions).iterrows():
+        strongest = row.abs().sort_values(ascending=False).index[:n]
+        result.append([{"feature": REASONS[name], "value": round(float(row[name]), 4)} for name in strongest])
+    return result
 
 
 def score_transactions(df: pd.DataFrame, scorer: Scorer) -> pd.DataFrame:
-    """Add fraud_score, risk_level and main_reason (the last two are None without an alert)."""
+    """Add fraud_score, risk_level, main_reason and shap_values (None without an alert, except the score)."""
     df = df.reset_index(drop=True)
     df["fraud_score"] = modeling.predict_scores(scorer.model, df) if len(df) else np.array([], dtype=float)
     df["risk_level"] = risk_levels(df["fraud_score"], scorer.threshold, scorer.high_risk_threshold)
     df["main_reason"] = None
+    df["shap_values"] = None
     alerts = df["risk_level"].notna()
     if alerts.any():   # SHAP is slower than the score: only for the alerts
-        df.loc[alerts, "main_reason"] = main_reasons(modeling.shap_values(scorer.model, df[alerts]))
+        contributions = modeling.shap_values(scorer.model, df[alerts])
+        df.loc[alerts, "main_reason"] = main_reasons(contributions)
+        df.loc[alerts, "shap_values"] = pd.Series(top_contributions(contributions), index=df.index[alerts])
     return df
