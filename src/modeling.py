@@ -21,7 +21,7 @@ from src.features import FEATURE_COLUMNS, MODEL_FEATURES, TARGET
 
 
 # ---------- Data ----------
-def load_silver() -> pd.DataFrame:
+def load_silver(extra_columns: tuple = ()) -> pd.DataFrame:
     """Silver in pandas, with only the columns needed for modeling (it fits in memory).
 
     Adds is_first_fraud: the first fraud of each card, over the two years. In a real bank the card
@@ -29,7 +29,7 @@ def load_silver() -> pd.DataFrame:
     the labels and is never a model input.
     """
     df = pd.read_parquet(
-        config.SILVER_PATH, columns=[*FEATURE_COLUMNS, TARGET, "trans_ts", "split", "cc_num"]
+        config.SILVER_PATH, columns=[*FEATURE_COLUMNS, TARGET, "trans_ts", "split", "cc_num", *extra_columns]
     )
     frauds = df[df[TARGET] == 1]
     first_date = frauds["cc_num"].map(frauds.groupby("cc_num")["trans_ts"].min())

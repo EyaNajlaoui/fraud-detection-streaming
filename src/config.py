@@ -100,3 +100,7 @@ HIGH_RISK_MIN_SCORE = 0.80  # HIGH if score >= max(0.80, threshold), MEDIUM betw
 # ---------- MLOps (phase 4) ----------
 MLFLOW_TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", "http://localhost:5000")
 MLFLOW_EXPERIMENT = "fraud-detection"
+RETRAIN_HISTORY_PATH = REPORTS_DIR / "retraining_history.json"
+# A retrained model replaces the champion only if, on the VALIDATION period:
+MIN_COST_GAIN = 0.01         # its total cost is at least 1% lower
+MAX_PR_AUC_DROP = 0.001      # and its PR-AUC is not lower by more than this

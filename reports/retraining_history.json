@@ -1,0 +1,34 @@
+[
+  {
+    "date": "2026-12-29T22:45:54+00:00",
+    "feedback_frauds": 8,
+    "feedback_normal": 4,
+    "champion_version": 1,
+    "challenger_version": 2,
+    "champion": {
+      "threshold": 0.09003715217113495,
+      "valid_pr_auc": 0.9834304314386142,
+      "valid_recall": 0.9757785467128027,
+      "valid_precision": 0.8275862068965517,
+      "valid_cost": 9332.070000000065,
+      "test_pr_auc": 0.970214795539725,
+      "test_recall": 0.9616104868913857,
+      "test_precision": 0.7795066413662239,
+      "test_cost": 29861.029999999795
+    },
+    "challenger": {
+      "threshold": 0.06573635339736938,
+      "valid_pr_auc": 0.9831817919011422,
+      "valid_recall": 0.9783737024221453,
+      "valid_precision": 0.8061297220242338,
+      "valid_cost": 9382.120000000112,
+      "test_pr_auc": 0.9702372561290389,
+      "test_recall": 0.9653558052434457,
+      "test_precision": 0.7433309300648883,
+      "test_cost": 29921.97999999975
+    },
+    "promoted": false,
+    "reason": "cost is 0.5% higher, at least 1% lower is needed",
+    "signature": "63fda5b115cd98d6f93f94520f1aa996f4f4e077501713fda715016563e02c20"
+  }
+]

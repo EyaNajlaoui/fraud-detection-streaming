@@ -7,3 +7,6 @@ Experiment tracking for the fraud model: parameters, metrics (PR-AUC, savings, a
 - Record the deployed model (no new training): `docker compose exec spark python -m src.tracking`
 - Model registry: model `klyrisk-fraud`; the alias `champion` marks the deployed version.
 - Runs are stored in `mlflow/mlflow.db`, files in `mlflow/artifacts/` (both ignored by Git).
+- Retrain with the analyst decisions (streaming stopped): `docker compose exec spark python -m src.retrain`
+  The new model becomes champion only if its validation cost is at least 1% lower and its PR-AUC is not worse.
+  Do it before emptying `fraud_alerts`: the decisions are stored there.

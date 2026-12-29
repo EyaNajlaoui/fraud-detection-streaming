@@ -73,6 +73,36 @@ def run_content(model_path: Path, threshold_path: Path, metrics_path: Path, para
     return model, params, metrics
 
 
+def connect(tracking_uri: str = config.MLFLOW_TRACKING_URI) -> MlflowClient:
+    mlflow.set_tracking_uri(tracking_uri)
+    return MlflowClient()
+
+
+def log_version(client: MlflowClient, run_name: str, files: dict, tags: dict = None) -> int:
+    """Log one training as a run and a new version of the model. Return the version number.
+
+    files: model_path, threshold_path, metrics_path and params_path, as written by src.train.
+    The alias "champion" is not moved here: recording a model is not deploying it.
+    """
+    model, params, metrics = run_content(**files)
+    fingerprint = file_hash(files["model_path"])
+    mlflow.set_experiment(config.MLFLOW_EXPERIMENT)
+    with mlflow.start_run(run_name=run_name) as run:
+        mlflow.set_tags({"data": "Sparkov (simulated)", "model_sha256": fingerprint, **(tags or {})})
+        mlflow.log_params(params)
+        mlflow.log_metrics(metrics)
+        mlflow.log_artifact(str(files["threshold_path"]))
+        mlflow.log_artifact(str(files["metrics_path"]))
+        mlflow.xgboost.log_model(
+            model, artifact_path="model", registered_model_name=MODEL_NAME, model_format="json",
+            pip_requirements=[f"xgboost=={xgb.__version__}"],
+        )
+    version = client.search_model_versions(f"run_id='{run.info.run_id}'")[0].version
+    for key, value in {"model_sha256": fingerprint, **(tags or {})}.items():
+        client.set_model_version_tag(MODEL_NAME, version, key, value)
+    return int(version)
+
+
 def record_champion(
     model_path: Path = config.MODEL_PATH,
     threshold_path: Path = config.THRESHOLD_PATH,
@@ -81,30 +111,16 @@ def record_champion(
     tracking_uri: str = config.MLFLOW_TRACKING_URI,
 ):
     """Record the deployed model as champion. Return (version, True if it is a new one)."""
-    model, params, metrics = run_content(model_path, threshold_path, metrics_path, params_path)
-    fingerprint = file_hash(model_path)
-
-    mlflow.set_tracking_uri(tracking_uri)
-    client = MlflowClient()
+    files = {"model_path": model_path, "threshold_path": threshold_path,
+             "metrics_path": metrics_path, "params_path": params_path}
+    run_content(**files)   # fails now if the files do not belong together
+    client = connect(tracking_uri)
     current = champion_version(client)
-    if current is not None and current.tags.get("model_sha256") == fingerprint:
+    if current is not None and current.tags.get("model_sha256") == file_hash(model_path):
         return int(current.version), False
-
-    mlflow.set_experiment(config.MLFLOW_EXPERIMENT)
-    with mlflow.start_run(run_name="deployed model") as run:
-        mlflow.set_tags({"data": "Sparkov (simulated)", "model_sha256": fingerprint})
-        mlflow.log_params(params)
-        mlflow.log_metrics(metrics)
-        mlflow.log_artifact(str(threshold_path))
-        mlflow.log_artifact(str(metrics_path))
-        mlflow.xgboost.log_model(
-            model, artifact_path="model", registered_model_name=MODEL_NAME, model_format="json",
-            pip_requirements=[f"xgboost=={xgb.__version__}"],
-        )
-    version = client.search_model_versions(f"run_id='{run.info.run_id}'")[0].version
-    client.set_model_version_tag(MODEL_NAME, version, "model_sha256", fingerprint)
-    client.set_registered_model_alias(MODEL_NAME, CHAMPION, version)
-    return int(version), True
+    version = log_version(client, "deployed model", files)
+    client.set_registered_model_alias(MODEL_NAME, CHAMPION, str(version))   # the server wants text
+    return version, True
 
 
 def main() -> None:
