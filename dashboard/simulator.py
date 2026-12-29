@@ -5,7 +5,7 @@ Same definitions as features.py and same scoring functions as the streaming job.
 import numpy as np
 import pandas as pd
 
-from src import config, modeling, scoring
+from src import alerts_sink, config, modeling, scoring
 from src.features import MODEL_FEATURES, TARGET
 
 DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
@@ -60,6 +60,7 @@ def score(values: dict, scorer) -> dict:
     return {
         "score": probability,
         "risk": scoring.risk_levels([probability], scorer.threshold, scorer.high_risk_threshold)[0],
+        "context": alerts_sink.context_of(row.iloc[0].to_dict()),
         "shap": scoring.top_contributions(modeling.shap_values(scorer.model, row))[0],
     }
 

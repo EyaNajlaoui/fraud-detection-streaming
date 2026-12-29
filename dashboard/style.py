@@ -1,6 +1,8 @@
 """Design of the Klyrisk prototype: colours, fonts, cards and icons."""
 from html import escape
 
+import explain
+
 CSS = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap');
@@ -26,7 +28,7 @@ section[data-testid="stSidebar"] button[kind="primary"] { background:#4361EE; }
 .pulse { animation:pulse 1.2s ease-in-out infinite alternate; }
 @keyframes pulse { from { opacity:.3 } to { opacity:1 } }
 @media (prefers-reduced-motion: reduce) { .pulse { animation:none } }
-.cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:16px; margin:8px 0; }
+.cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:16px; margin:8px 0; }
 .card { background:#FFFFFF; border:1px solid #E5E8F0; border-radius:16px; padding:18px 20px; }
 .kicon { width:40px; height:40px; border-radius:10px; display:flex; align-items:center; justify-content:center; background:#EEF1FE; color:#4361EE; }
 .kicon.orange { background:#FFF1E6; color:#C2410C; }
@@ -60,10 +62,17 @@ table.alerts td.id { font-family:'Space Grotesk',sans-serif; font-weight:700; co
 .cell { border-radius:12px; padding:18px 8px; text-align:center; }
 .cell b { display:block; font-family:'Space Grotesk',sans-serif; font-size:24px; }
 .imp { display:grid; grid-template-columns:190px 1fr 44px; gap:10px; align-items:center; font-size:13px; margin-top:12px; }
-.panel { margin-top:16px; }
+.panel { margin-top:16px; margin-bottom:16px; }
 .steps { display:flex; flex-wrap:wrap; gap:10px; margin-top:14px; }
 .step { flex:1 1 150px; border:1px dashed #C7CEE3; border-radius:12px; padding:14px; font-size:12px; color:#5B6275; }
 .step b { display:block; font-size:14px; color:#111827; margin:4px 0; }
+.context { width:100%; font-size:13px; border-collapse:collapse; margin-bottom:14px; }
+.context td { padding:6px 0 !important; border:none !important; border-bottom:1px solid #EDEFF5 !important; }
+.context td:last-child { text-align:right; font-weight:600; }
+.group { font-size:12px; font-weight:700; margin:12px 0 8px; }
+.interp { background:#EEF1FE; border-radius:12px; padding:12px 14px; font-size:13px; margin-top:12px; }
+.interp b { display:block; margin-bottom:4px; }
+.tip { cursor:help; color:#4361EE; }
 table.compare { width:100%; background:#FFFFFF; border-radius:16px; font-size:14px; }
 </style>
 """
@@ -107,10 +116,11 @@ def header(title: str, subtitle: str, badge: str, text: str) -> str:
     )
 
 
-def card(icon_name: str, label: str, value: str, note: str, orange: bool = False) -> str:
+def card(icon_name: str, label: str, value: str, note: str, orange: bool = False, tip: str = "") -> str:
     tone = " orange" if orange else ""
+    info = f' <span class="tip" title="{escape(tip)}">ⓘ</span>' if tip else ""
     return (
-        f'<div class="card"><div class="kicon{tone}">{icon(icon_name)}</div><div class="label">{label}</div>'
+        f'<div class="card"><div class="kicon{tone}">{icon(icon_name)}</div><div class="label">{label}{info}</div>'
         f'<div class="value{tone}">{value}</div><div class="note">{note}</div></div>'
     )
 
@@ -125,36 +135,56 @@ def alerts_table(alerts) -> str:
 
 
 def shap_bars(values: list) -> str:
-    """Orange pushes the score towards fraud, blue towards normal. Width relative to the strongest."""
+    """Two groups: what raises the score (orange) and what lowers it (blue), with the observed value."""
     biggest = max((abs(item["value"]) for item in values), default=0) or 1
-    return "".join(
-        f'<div class="shap"><div><span>{escape(item["feature"].capitalize())}</span><b>{item["value"]:+.2f}</b></div>'
-        f'<div class="track"><div style="width:{abs(item["value"]) / biggest:.0%};'
-        f'background:{"#F08A4B" if item["value"] > 0 else "#7B93F5"}"></div></div></div>'
-        for item in values
-    )
+    tip = "SHAP value: how much this feature moved the score of this transaction (in log-odds)."
+    html = ""
+    for label, colour, sign in (("▲ Increases the score", "#F08A4B", 1), ("▼ Decreases the score", "#7B93F5", -1)):
+        group = [item for item in values if item["value"] * sign > 0]
+        if not group:
+            continue
+        html += f'<div class="group" style="color:{colour}">{label} <span class="tip" title="{tip}">ⓘ</span></div>'
+        for item in group:
+            seen = "" if item["observed"] == "—" else f' <span class="note">· {escape(item["observed"]).replace("$", "&#36;")}</span>'
+            html += (
+                f'<div class="shap"><div><span>{escape(item["feature"].capitalize())}{seen}</span><b>{item["value"]:+.2f}</b></div>'
+                f'<div class="track"><div style="width:{abs(item["value"]) / biggest:.0%};background:{colour}"></div></div></div>'
+            )
+    return html
+
+
+def interpretation_box(items: list) -> str:
+    text = " ".join(escape(sentence) for sentence in explain.interpretation(items)).replace("$", "&#36;")
+    return f'<div class="interp"><b>Model interpretation</b>{text}</div>'
 
 
 def alert_detail(alert: dict) -> str:
     # Every merchant of the simulated data starts with "fraud_", fraud or not: not shown to the analyst
     merchant = escape(alert["merchant"].removeprefix("fraud_"))
-    distance = alert["distance_km"]
+    context, distance = alert["context"] or {}, alert["distance_km"]
     facts = [
-        ("Card", f'•••• {escape(alert["card_last4"])}'),
-        ("Amount", f'&#36;{alert["amount"]:,.2f}'),
-        ("Merchant", merchant),
-        ("Category", escape(alert["category"])),
-        ("Transaction time", alert["time"]),
-        ("Distance from home", "—" if distance is None or distance != distance else f"{distance:.0f} km"),
+        ("Card", f'•••• {escape(alert["card_last4"])}'), ("Amount", f'&#36;{alert["amount"]:,.2f}'),
+        ("Merchant", merchant), ("Category", escape(alert["category"])),
     ]
     grid = "".join(f"<div><span>{label}</span><b>{value}</b></div>" for label, value in facts)
+    seen = lambda reason: explain.observed(reason, context, alert["category"], alert["amount"]).replace("$", "&#36;")
+    lines = [
+        ("Transaction time", alert["time"]),
+        ("Money spent in the 24 h before", seen("money spent in 24 h").removesuffix(" before")),
+        ("Time since the last transaction", seen("time since the last transaction")),
+        ("Amount vs usual amount", seen("amount vs usual amount")),
+        ("Distance from home (not used by the model)",
+         "—" if distance is None or distance != distance else f"{distance:.0f} km"),
+    ]
+    table = "".join(f"<tr><td>{label}</td><td>{value}</td></tr>" for label, value in lines)
+    items = explain.with_values(alert["shap_values"], context, alert["category"], alert["amount"])
     return (
         f'<div class="head"><div class="h2">Details {escape(alert["trans_num"][:8])}</div>'
         f'<span class="badge {alert["risk"]}">{alert["risk"].title()}</span></div>'
         f'<div><span class="score">{alert["score"]:.2f}</span> <span class="note">fraud probability</span></div>'
-        f'<div class="facts">{grid}</div><div class="h2" style="font-size:14px;margin-bottom:10px">Why this score? (SHAP values)</div>'
-        f'{shap_bars(alert["shap_values"] or [])}'
-        '<div class="note" style="font-size:12px">Orange pushes toward “fraud”. Blue pushes toward “normal”.</div>' + SPACE
+        f'<div class="facts">{grid}</div>'
+        f'<div class="h2" style="font-size:14px">Transaction context</div><table class="context">{table}</table>'
+        f'<div class="h2" style="font-size:14px">Why this score?</div>{shap_bars(items)}{interpretation_box(items)}' + SPACE
     )
 
 
@@ -189,36 +219,58 @@ def importance_bars(table) -> str:
 
 
 def comparison(model: dict, rule: dict, rule_amount: float, review_cost: float) -> str:
+    def points(key):
+        return f"{(model[key] - rule[key]) * 100:+.1f} pts"
+
+    def money(value_model, value_rule):
+        difference = value_rule - value_model
+        return f"&#36;{abs(difference):,.0f} {'less' if difference >= 0 else 'more'}"
+
+    def missed(result):   # cost = missed fraud amount + review cost x alerts
+        return result["cost"] - review_cost * result["n_alerts"]
+
     lines = [
-        ("Alerts", "n_alerts", "{:,}"), ("Recall", "recall", "{:.1%}"), ("Precision", "precision", "{:.1%}"),
-        ("First fraud of a card caught", "first_fraud_recall", "{:.1%}"),
-        ("Fraud amount caught", "fraud_amount_caught_share", "{:.1%}"),
-        (f"Cost (missed frauds + &#36;{review_cost:.0f} per alert)", "cost", "&#36;{:,.0f}"),
+        ("Alerts", f"{model['n_alerts']:,}", f"{rule['n_alerts']:,}", f"{rule['n_alerts'] / model['n_alerts']:.1f}× fewer"),
+        *[
+            (label, f"{model[key]:.1%}", f"{rule[key]:.1%}", points(key))
+            for label, key in (("Recall", "recall"), ("Precision", "precision"),
+                               ("First fraud of a card caught", "first_fraud_recall"),
+                               ("Fraud amount caught", "fraud_amount_caught_share"))
+        ],
+        ("Missed fraud amount", f"&#36;{missed(model):,.0f}", f"&#36;{missed(rule):,.0f}", money(missed(model), missed(rule))),
+        (f"Review cost (&#36;{review_cost:.0f} per alert)", f"&#36;{review_cost * model['n_alerts']:,.0f}",
+         f"&#36;{review_cost * rule['n_alerts']:,.0f}", money(review_cost * model["n_alerts"], review_cost * rule["n_alerts"])),
+        ("Total cost", f"&#36;{model['cost']:,.0f}", f"&#36;{rule['cost']:,.0f}", f"{1 - model['cost'] / rule['cost']:.0%} lower"),
     ]
-    rows = "".join(
-        f"<tr><td>{label}</td><td><b>{fmt.format(model[key])}</b></td><td>{fmt.format(rule[key])}</td></tr>"
-        for label, key, fmt in lines
-    )
+    rows = "".join(f"<tr><td>{a}</td><td><b>{b}</b></td><td>{c}</td><td><b>{d}</b></td></tr>" for a, b, c, d in lines)
     return (
-        '<div class="card"><div class="h2">Model vs simple rule</div><table class="alerts">'
-        f"<tr><th>Test period</th><th>XGBoost</th><th>Rule: amount ≥ &#36;{rule_amount:,.2f}</th></tr>{rows}</table></div>"
+        '<div class="card"><div class="h2">Model Performance vs Rule-Based Baseline</div><table class="alerts">'
+        f"<tr><th>Test period</th><th>XGBoost</th><th>Rule: amount ≥ &#36;{rule_amount:,.2f}</th><th>Improvement</th></tr>"
+        f"{rows}</table></div>"
     )
 
 
-def result(outcome: dict, threshold: float) -> str:
+def summary(sentences: list) -> str:
+    items = "".join(f"<li>{escape(sentence)}</li>" for sentence in sentences)
+    return f'<div class="card panel"><div class="h2">Model Performance Summary</div><ul>{items}</ul></div>'
+
+
+def result(outcome: dict, threshold: float, high_threshold: float, category: str, amount: float) -> str:
     score, risk = outcome["score"], outcome["risk"]
     text = "&lt; 0.01" if score < 0.01 else f"{score:.2f}"
     colour = {"HIGH": "#C2410C", "MEDIUM": "#D97706"}.get(risk, "#94A3B8")
-    badge = f'<span class="badge {risk}">{risk.title()}</span>' if risk else '<span class="badge" style="background:#EEF0F6">No alert</span>'
+    badge = f'<span class="badge {risk}">{risk.title()} risk</span>' if risk else '<span class="badge" style="background:#EEF0F6">No alert</span>'
     verdict = f"This transaction would raise a {risk} alert." if risk else "No alert: this transaction is considered normal."
+    items = explain.with_values(outcome["shap"], outcome["context"], category, amount)
     return (
         f'<div class="head"><div class="h2">Result</div>{badge}</div>'
         f'<div><span class="score">{text}</span> <span class="note">fraud probability</span></div>'
         f'<div class="track" style="height:10px"><div style="width:{score:.1%};background:{colour}"></div></div>'
-        f'<p><b>{verdict}</b><br><span class="note">Alert from {threshold:.2f}</span></p>'
-        '<div class="h2" style="font-size:14px;margin-bottom:10px">What drives the score (SHAP)</div>'
-        f'{shap_bars(outcome["shap"])}'
-        '<div class="note" style="font-size:12px">Orange pushes toward “fraud”. Blue pushes toward “normal”.</div>' + SPACE
+        f'<p><b>{verdict}</b></p><table class="context">'
+        f"<tr><td>Alert (classification) threshold</td><td>{threshold:.2f}</td></tr>"
+        f"<tr><td>High risk from</td><td>{high_threshold:.2f}</td></tr></table>"
+        f'<div class="note" style="font-size:12px">Same model file and thresholds as the streaming job.</div>'
+        f"{shap_bars(items)}{interpretation_box(items)}" + SPACE
     )
 
 
@@ -241,13 +293,28 @@ def roadmap() -> str:
     """The retraining pipeline of phase 4: shown as planned, with no invented run, date or version."""
     steps = [
         ("Collect feedback", "reviewed alerts from PostgreSQL"), ("Build the dataset", "features + new labels"),
-        ("Train XGBoost", "run tracked in MLflow"), ("Evaluate", "compare with the current model"),
-        ("Publish", "only if it is better"),
+        ("Train XGBoost", "run tracked in MLflow"), ("Compare models", "current vs new version"),
+        ("Deploy or reject", "promoted only if better"),
     ]
     boxes = "".join(
         f'<div class="step">0{number}<b>{name}</b>{detail}</div>' for number, (name, detail) in enumerate(steps, 1)
     )
     return (
-        '<div class="card panel"><div class="h2">Weekly retraining (Airflow, MLflow)</div>'
-        f'<div class="note">Coming in phase 4: not built yet.</div><div class="steps">{boxes}</div></div>'
+        '<div class="card panel"><div class="h2">Retraining pipeline</div>'
+        '<div class="note">Coming in phase 4, not built yet: retraining, model registry, performance over time, '
+        f'data and model drift.</div><div class="steps">{boxes}</div></div>'
     )
+
+
+def sessions_table(sessions) -> str:
+    head = ('<div class="card panel"><div class="h2">Pipeline monitoring: streaming sessions</div>'
+            '<div class="note">A pause of more than 1 minute starts a new session.</div>')
+    if sessions.empty:
+        return head + '<p class="note">No session yet. Start the streaming job and the producer.</p></div>'
+    rows = "".join(
+        f"<tr><td>{row.start} → {row.end}</td><td>{row.transactions:,}</td><td>{row.alerts:,}</td>"
+        f"<td>{'—' if row.latency_s != row.latency_s or row.latency_s is None else f'{row.latency_s:.1f} s'}</td></tr>"
+        for row in sessions.itertuples(index=False)
+    )
+    return (head + '<table class="alerts"><tr><th>Session</th><th>Transactions</th><th>Alerts</th>'
+            f"<th>Average latency</th></tr>{rows}</table></div>")

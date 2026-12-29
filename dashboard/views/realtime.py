@@ -40,7 +40,9 @@ def render(open_alerts) -> None:
     cards = [
         style.card("pulse", "Transactions / minute", f"{kpis['per_minute']:,}", "scored in the last 60 seconds"),
         style.card("bell", "Alerts (last hour)", f"{kpis['alerts']:,}", f"{kpis['high']:,} of them high risk", orange=True),
-        style.card("shield", "Alert rate", rate, "of the transactions of the last hour"),
+        style.card("shield", "Alert rate", rate, f"{kpis['alerts']:,} alerts / {kpis['hour_total']:,} transactions, last hour"),
+        style.card("scale", "Fraud amount detected", f"&#36;{kpis['amount']:,.0f}",
+                   "flagged in the last hour, not all confirmed", orange=True),
         style.card("clock", "Scoring latency", latency, "from event to score, last 60 seconds"),
     ]
     st.markdown(f'<div class="cards">{"".join(cards)}</div>', unsafe_allow_html=True)

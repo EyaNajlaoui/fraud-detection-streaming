@@ -4,10 +4,12 @@ Run: docker compose up -d dashboard   ->   http://localhost:8501
 
 Files: queries.py (the data), style.py (the design), views/ (the pages).
 """
+import psycopg2
 import streamlit as st
 
 import queries
 import style
+from src import alerts_sink
 from views import alerts, mlops, model, realtime, test_transaction
 
 PAGES = {
@@ -21,6 +23,18 @@ PAGES = {
 st.set_page_config(page_title="Klyrisk", page_icon="🔎", layout="wide")
 st.markdown(style.CSS, unsafe_allow_html=True)
 st.session_state.setdefault("page", "Real-time")
+
+
+@st.cache_resource
+def database_ready() -> bool:
+    alerts_sink.ensure_tables()   # adds the columns a newer version needs
+    return True
+
+
+try:
+    database_ready()
+except (RuntimeError, psycopg2.Error):
+    pass   # PostgreSQL stopped: each page says it
 
 
 def go(page: str) -> None:

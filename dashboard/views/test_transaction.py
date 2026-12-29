@@ -12,7 +12,8 @@ DEFAULTS = {
 
 
 @st.cache_resource
-def scorer():
+def scorer(version: float):
+    """version = date of the model file: a retrained model is loaded without restarting."""
     return scoring.load_scorer()
 
 
@@ -33,6 +34,8 @@ def form() -> dict:
         presets = {}   # no silver data: the form still works
     for column, (label, values) in zip(st.columns(2), presets.items()):
         column.button(label, on_click=fill, args=(values,), use_container_width=True)
+
+    st.button("Reset", on_click=fill, args=(DEFAULTS,))
 
     for name, value in DEFAULTS.items():
         st.session_state.setdefault(f"t_{name}", value)
@@ -62,7 +65,7 @@ def render() -> None:
     st.markdown(style.title("Test a transaction", "Enter a transaction and see its score and explanation."),
                 unsafe_allow_html=True)
     try:
-        model = scorer()
+        model = scorer(config.MODEL_PATH.stat().st_mtime)
     except Exception as error:   # missing or outdated model files
         st.error(f"Model not available ({error}). Run: docker compose exec spark python -m src.train")
         return
@@ -76,5 +79,10 @@ def render() -> None:
             for message in errors:
                 st.warning(message)
         else:
-            st.markdown(style.result(simulator.score(values, model), model.threshold), unsafe_allow_html=True)
+            with st.spinner("Scoring..."):
+                outcome = simulator.score(values, model)
+            st.markdown(
+                style.result(outcome, model.threshold, model.high_risk_threshold, values["category"], values["amt"]),
+                unsafe_allow_html=True,
+            )
     st.caption("Nothing is saved: this page does not create alerts.")

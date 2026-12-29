@@ -60,6 +60,8 @@ def table(rows, total: int) -> None:
 
 def detail(alert: dict) -> None:
     st.markdown(style.alert_detail(alert), unsafe_allow_html=True)
+    st.button("Mark under investigation", on_click=review, args=(alert["trans_num"], "UNDER_INVESTIGATION"),
+              use_container_width=True, disabled=alert["status"] == "UNDER_INVESTIGATION")
     confirm, dismiss = st.columns(2)
     confirm.button("Confirm fraud", on_click=review, args=(alert["trans_num"], "CONFIRMED_FRAUD"),
                    type="primary", use_container_width=True, disabled=alert["status"] == "CONFIRMED_FRAUD")

@@ -17,7 +17,7 @@ SCHEMA_PATH = config.ROOT / "sql" / "init.sql"
 
 ALERT_COLUMNS = [
     "trans_num", "trans_ts", "card_last4", "merchant", "category", "amount",
-    "distance_km", "fraud_score", "risk_level", "top_reason", "shap_values", "is_fraud_label",
+    "distance_km", "fraud_score", "risk_level", "top_reason", "shap_values", "is_fraud_label", "context",
 ]
 
 INSERT_ALERTS = f"""
@@ -59,6 +59,22 @@ def ensure_tables(url: str = config.POSTGRES_URL) -> None:
         conn.close()
 
 
+# name shown by the dashboard -> feature of the model
+CONTEXT = {
+    "sum_24h": "cust_amt_sum_24h", "count_24h": "cust_tx_count_24h", "count_1h": "cust_tx_count_1h",
+    "secs_since_last_tx": "secs_since_last_tx", "amt_to_cust_mean": "amt_to_cust_mean", "hour": "hour_of_day",
+    "day_of_week": "day_of_week", "age": "age", "city_pop": "city_pop",
+}
+
+
+def context_of(row: dict) -> dict:
+    """Observed values of a transaction, to show next to the SHAP values. Missing value -> None."""
+    return {
+        name: None if pd.isna(row[column]) else float(row[column])
+        for name, column in CONTEXT.items() if column in row
+    }
+
+
 def alert_rows(scored: pd.DataFrame) -> list:
     """One tuple per alert, in the order of ALERT_COLUMNS."""
     rows = []
@@ -76,6 +92,7 @@ def alert_rows(scored: pd.DataFrame) -> list:
             alert.main_reason,
             Json(alert.shap_values),
             None if pd.isna(alert.is_fraud) else int(alert.is_fraud),
+            Json(context_of(alert._asdict())),
         ))
     return rows
 

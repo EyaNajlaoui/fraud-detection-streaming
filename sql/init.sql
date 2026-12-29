@@ -15,10 +15,13 @@ CREATE TABLE IF NOT EXISTS fraud_alerts (
     risk_level      TEXT        NOT NULL,          -- HIGH / MEDIUM
     top_reason      TEXT,                          -- main SHAP reason
     shap_values     JSONB,                         -- top SHAP contributions, for the dashboard
-    status          TEXT        NOT NULL DEFAULT 'NEW',   -- NEW / CONFIRMED_FRAUD / FALSE_POSITIVE
+    status          TEXT        NOT NULL DEFAULT 'NEW',   -- NEW / UNDER_INVESTIGATION / CONFIRMED_FRAUD / FALSE_POSITIVE
     reviewed_at     TIMESTAMPTZ,                   -- when the analyst gave feedback (phase 4)
     is_fraud_label  SMALLINT                       -- ground truth (simulation only)
 );
+
+-- Values of the features when the alert was raised (added after the first version of the table)
+ALTER TABLE fraud_alerts ADD COLUMN IF NOT EXISTS context JSONB;
 
 CREATE INDEX IF NOT EXISTS idx_alerts_created_at ON fraud_alerts (created_at);
 CREATE INDEX IF NOT EXISTS idx_alerts_risk ON fraud_alerts (risk_level);

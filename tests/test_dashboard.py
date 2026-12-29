@@ -2,8 +2,10 @@
 
 Run:  docker compose exec spark python -m pytest -q tests/test_dashboard.py
 """
+import json
 import sys
 
+import numpy as np
 import pytest
 
 from src import alerts_sink, config
@@ -11,6 +13,7 @@ from src.features import MODEL_FEATURES
 from tests.test_alerts_sink import batch, url  # noqa: F401  (url is a fixture)
 
 sys.path.insert(0, str(config.ROOT / "dashboard"))
+import explain  # noqa: E402
 import queries  # noqa: E402
 import results  # noqa: E402
 import simulator  # noqa: E402
@@ -23,7 +26,9 @@ def test_live_only_when_transactions_are_recent():
 
 
 def test_empty_database(url):  # noqa: F811
-    assert queries.kpis(url) == {"per_minute": 0, "alerts": 0, "high": 0, "alert_rate": None, "latency_s": None}
+    assert queries.kpis(url) == {
+        "per_minute": 0, "hour_total": 0, "alerts": 0, "high": 0, "amount": 0.0, "alert_rate": None, "latency_s": None,
+    }
     assert queries.seconds_since_last_batch(url) is None
     assert len(queries.last_30_minutes(url)) == 30
     assert queries.latest_alerts(url=url).empty
@@ -31,7 +36,9 @@ def test_empty_database(url):  # noqa: F811
 
 def test_numbers_after_one_batch(url):  # noqa: F811
     alerts_sink.write_batch(*batch(), url=url)
-    assert queries.kpis(url) == {"per_minute": 2, "alerts": 1, "high": 1, "alert_rate": 0.5, "latency_s": 6.5}
+    assert queries.kpis(url) == {
+        "per_minute": 2, "hour_total": 2, "alerts": 1, "high": 1, "amount": 900.0, "alert_rate": 0.5, "latency_s": 6.5,
+    }
     assert queries.last_30_minutes(url)[["transactions", "alerts"]].sum().tolist() == [2, 1]
     assert queries.latest_alerts(url=url)["id"].tolist() == ["a1"]
 
@@ -92,8 +99,47 @@ def test_impossible_history_is_refused():
 
 def test_feedback_counts_the_decisions(url):  # noqa: F811
     alerts_sink.write_batch(*batch(), url=url)
-    assert queries.feedback(url=url) == {"confirmed": 0, "false_positives": 0, "waiting": 1}
+    assert queries.feedback(url=url) == {"confirmed": 0, "false_positives": 0, "investigating": 0, "waiting": 1}
     assert queries.latest_reviews(url=url).empty
     queries.review_alert("a1", "CONFIRMED_FRAUD", url=url)
-    assert queries.feedback(url=url) == {"confirmed": 1, "false_positives": 0, "waiting": 0}
+    assert queries.feedback(url=url) == {"confirmed": 1, "false_positives": 0, "investigating": 0, "waiting": 0}
     assert queries.latest_reviews(url=url)["id"].tolist() == ["a1"]
+
+
+def test_under_investigation_and_sessions(url):  # noqa: F811
+    alerts_sink.write_batch(*batch(), url=url)
+    queries.review_alert("a1", "UNDER_INVESTIGATION", url=url)
+    assert queries.feedback(url=url)["investigating"] == 1
+    sessions = queries.streaming_sessions(url=url)
+    assert sessions[["transactions", "alerts", "latency_s"]].values.tolist() == [[2, 1, 6.5]]
+
+
+def test_observed_values_are_saved_with_the_alert(url):  # noqa: F811
+    scored, metrics = batch()
+    scored["cust_amt_sum_24h"], scored["secs_since_last_tx"] = [2450.0, 0.0], [720.0, np.nan]
+    alerts_sink.write_batch(scored, metrics, url=url)
+    context = queries.alert_detail("a1", url=url)["context"]
+    assert context == {"sum_24h": 2450.0, "secs_since_last_tx": 720.0}
+    assert explain.observed("money spent in 24 h", context, "home", 1.0) == "$2,450.00 before"
+    assert explain.observed("time since the last transaction", context, "home", 1.0) == "12 min"
+    assert explain.observed("age", None, "home", 1.0) == "—"
+
+
+def test_interpretation_separates_up_and_down():
+    items = explain.with_values(
+        [{"feature": "amount", "value": 2.0}, {"feature": "age", "value": -1.0}], {"age": 40}, "home", 900.0)
+    text = explain.interpretation(items)
+    assert "raises the score most is amount ($900.00)" in text[0]
+    assert "lowered by age (40 years)" in text[1]
+
+
+def test_cost_is_missed_amount_plus_reviews():
+    metrics = results.load_metrics()
+    for name in ("xgboost_tuned", "amount_rule"):
+        result = metrics["test"][name]
+        total_fraud = result["savings_vs_doing_nothing"] + result["cost"]
+        missed = result["cost"] - config.ALERT_REVIEW_COST * result["n_alerts"]
+        assert missed == pytest.approx(total_fraud * (1 - result["fraud_amount_caught_share"]), abs=1)
+    if config.THRESHOLD_PATH.exists():   # the deployed threshold is the one of the reported metrics
+        deployed = json.loads(config.THRESHOLD_PATH.read_text())["threshold"]
+        assert metrics["thresholds_chosen_on_validation"]["xgboost_tuned"] == pytest.approx(deployed)

@@ -34,26 +34,29 @@ def seconds_since_last_batch(url: str = None):
 
 
 def kpis(url: str = None) -> dict:
+    """Alerts, amount and rate cover the same hour, so that the cards agree with each other."""
     metrics = read("""
         SELECT
             COALESCE(SUM(n_transactions) FILTER (WHERE processed_at > now() - interval '60 seconds'), 0) AS per_minute,
             COALESCE(SUM(n_transactions) FILTER (WHERE processed_at > now() - interval '1 hour'), 0) AS hour_total,
-            COALESCE(SUM(n_alerts) FILTER (WHERE processed_at > now() - interval '1 hour'), 0) AS hour_alerts,
             SUM(avg_latency_ms * n_transactions) FILTER (WHERE processed_at > now() - interval '60 seconds')
               / NULLIF(SUM(n_transactions) FILTER (
                     WHERE processed_at > now() - interval '60 seconds' AND avg_latency_ms IS NOT NULL), 0) AS latency_ms
         FROM stream_metrics
     """, url=url).iloc[0]
     alerts = read("""
-        SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE risk_level = 'HIGH') AS high
+        SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE risk_level = 'HIGH') AS high,
+               COALESCE(SUM(amount), 0)::float AS amount
         FROM fraud_alerts WHERE created_at > now() - interval '1 hour'
     """, url=url).iloc[0]
     hour_total = int(metrics["hour_total"])
     return {
         "per_minute": int(metrics["per_minute"]),
+        "hour_total": hour_total,
         "alerts": int(alerts["total"]),
         "high": int(alerts["high"]),
-        "alert_rate": int(metrics["hour_alerts"]) / hour_total if hour_total else None,
+        "amount": float(alerts["amount"]),
+        "alert_rate": int(alerts["total"]) / hour_total if hour_total else None,
         "latency_s": None if pd.isna(metrics["latency_ms"]) else float(metrics["latency_ms"]) / 1000,
     }
 
@@ -134,7 +137,10 @@ def stream_state(running: bool, age) -> tuple:
 
 
 # ---------- Page Alerts ----------
-STATUSES = {"NEW": "New", "CONFIRMED_FRAUD": "Fraud confirmed", "FALSE_POSITIVE": "False positive"}
+STATUSES = {
+    "NEW": "New", "UNDER_INVESTIGATION": "Under investigation",
+    "CONFIRMED_FRAUD": "Fraud confirmed", "FALSE_POSITIVE": "False positive",
+}
 ORDERS = {"Newest": "created_at DESC, alert_id DESC", "Highest score": "fraud_score DESC, alert_id DESC"}
 
 
@@ -169,7 +175,7 @@ def alert_detail(trans_num: str, url: str = None):
     a real analyst does not know the answer."""
     rows = read("""
         SELECT trans_num, to_char(trans_ts, 'DD Mon YYYY, HH24:MI:SS') AS time, card_last4, merchant, category,
-               amount::float AS amount, distance_km, fraud_score AS score, risk_level AS risk, shap_values, status
+               amount::float AS amount, distance_km, fraud_score AS score, risk_level AS risk, shap_values, context, status
         FROM fraud_alerts WHERE trans_num = %s
     """, (trans_num,), url=url)
     return None if rows.empty else rows.iloc[0].to_dict()
@@ -177,7 +183,7 @@ def alert_detail(trans_num: str, url: str = None):
 
 def review_alert(trans_num: str, status: str, url: str = None) -> None:
     """Save the decision of the analyst."""
-    if status not in ("CONFIRMED_FRAUD", "FALSE_POSITIVE"):
+    if status == "NEW" or status not in STATUSES:
         raise ValueError(f"unknown decision: {status}")
     conn = psycopg2.connect(url or config.POSTGRES_URL, connect_timeout=3)
     try:
@@ -194,6 +200,7 @@ def feedback(url: str = None) -> dict:
     row = read("""
         SELECT COUNT(*) FILTER (WHERE status = 'CONFIRMED_FRAUD') AS confirmed,
                COUNT(*) FILTER (WHERE status = 'FALSE_POSITIVE') AS false_positives,
+               COUNT(*) FILTER (WHERE status = 'UNDER_INVESTIGATION') AS investigating,
                COUNT(*) FILTER (WHERE status = 'NEW') AS waiting
         FROM fraud_alerts
     """, url=url).iloc[0]
@@ -206,3 +213,21 @@ def latest_reviews(limit: int = 8, url: str = None) -> pd.DataFrame:
                amount::float AS amount, fraud_score AS score, status
         FROM fraud_alerts WHERE reviewed_at IS NOT NULL ORDER BY reviewed_at DESC LIMIT %s
     """, (TIMEZONE, limit), url=url)
+
+
+def streaming_sessions(limit: int = 5, url: str = None) -> pd.DataFrame:
+    """History of the streaming runs: a pause of more than 1 minute starts a new session."""
+    return read("""
+        WITH batches AS (
+            SELECT *, CASE WHEN processed_at - lag(processed_at) OVER (ORDER BY processed_at) > interval '1 minute'
+                           THEN 1 ELSE 0 END AS new_session
+            FROM stream_metrics WHERE n_transactions > 0
+        ), numbered AS (
+            SELECT *, SUM(new_session) OVER (ORDER BY processed_at) AS session FROM batches
+        )
+        SELECT to_char(min(processed_at) AT TIME ZONE %s, 'DD Mon HH24:MI') AS start,
+               to_char(max(processed_at) AT TIME ZONE %s, 'HH24:MI') AS "end",
+               SUM(n_transactions)::int AS transactions, SUM(n_alerts)::int AS alerts,
+               (SUM(avg_latency_ms * n_transactions) / SUM(n_transactions) / 1000)::float AS latency_s
+        FROM numbered GROUP BY session ORDER BY min(processed_at) DESC LIMIT %s
+    """, (TIMEZONE, TIMEZONE, limit), url=url)
