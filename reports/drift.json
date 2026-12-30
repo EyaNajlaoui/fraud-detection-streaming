@@ -1,0 +1,137 @@
+{
+  "date": "2026-12-30T23:08:56+00:00",
+  "model_sha256": "616cbb4bfb6d17782c226e3a3d6a528267219b9ab2e9b331e5b370a7131150c0",
+  "reference": {
+    "pr_auc": 0.9834304314386142,
+    "recall": 0.9757785467128027,
+    "precision": 0.8275862068965517
+  },
+  "months": [
+    {
+      "month": "2020-06",
+      "rows": 30058,
+      "frauds": 133,
+      "max_psi": 0.07144444793909893,
+      "max_psi_feature": "transactions in 24 h",
+      "pr_auc": 0.9771268649732161,
+      "recall": 0.9624060150375939,
+      "precision": 0.8205128205128205
+    },
+    {
+      "month": "2020-07",
+      "rows": 85848,
+      "frauds": 321,
+      "max_psi": 0.020183257174040077,
+      "max_psi_feature": "transactions in 24 h",
+      "pr_auc": 0.9613250752296815,
+      "recall": 0.956386292834891,
+      "precision": 0.7561576354679803
+    },
+    {
+      "month": "2020-08",
+      "rows": 88759,
+      "frauds": 415,
+      "max_psi": 0.026019998823987565,
+      "max_psi_feature": "transactions in 24 h",
+      "pr_auc": 0.9758564876967796,
+      "recall": 0.963855421686747,
+      "precision": 0.8163265306122449
+    },
+    {
+      "month": "2020-09",
+      "rows": 69533,
+      "frauds": 340,
+      "max_psi": 0.015640997603980522,
+      "max_psi_feature": "transactions in 24 h",
+      "pr_auc": 0.9737800153372798,
+      "recall": 0.9647058823529412,
+      "precision": 0.8098765432098766
+    },
+    {
+      "month": "2020-10",
+      "rows": 69348,
+      "frauds": 384,
+      "max_psi": 0.040436508298576423,
+      "max_psi_feature": "transactions in 24 h",
+      "pr_auc": 0.9717877458161293,
+      "recall": 0.9609375,
+      "precision": 0.8074398249452954
+    },
+    {
+      "month": "2020-11",
+      "rows": 72635,
+      "frauds": 294,
+      "max_psi": 0.006283157040265204,
+      "max_psi_feature": "age",
+      "pr_auc": 0.9726394518226953,
+      "recall": 0.9693877551020408,
+      "precision": 0.7960893854748603
+    },
+    {
+      "month": "2020-12",
+      "rows": 139538,
+      "frauds": 258,
+      "max_psi": 0.5847835628349414,
+      "max_psi_feature": "transactions in 24 h",
+      "pr_auc": 0.9617445215325732,
+      "recall": 0.9534883720930233,
+      "precision": 0.656
+    }
+  ],
+  "features": [
+    {
+      "name": "transactions in 24 h",
+      "psi_test": 0.044808985112611936,
+      "psi_worst": 0.5847835628349414,
+      "worst_month": "2020-12"
+    },
+    {
+      "name": "money spent in 24 h",
+      "psi_test": 0.028557105606938672,
+      "psi_worst": 0.3866764654655131,
+      "worst_month": "2020-12"
+    },
+    {
+      "name": "time since the last transaction",
+      "psi_test": 0.01622448667073984,
+      "psi_worst": 0.20947392423052652,
+      "worst_month": "2020-12"
+    },
+    {
+      "name": "age",
+      "psi_test": 0.005661054297631429,
+      "psi_worst": 0.008047506378673587,
+      "worst_month": "2020-12"
+    },
+    {
+      "name": "amount vs usual",
+      "psi_test": 0.0006292922578103047,
+      "psi_worst": 0.0011096523378951685,
+      "worst_month": "2020-07"
+    },
+    {
+      "name": "amount",
+      "psi_test": 6.964493610108941e-05,
+      "psi_worst": 0.000599665569317205,
+      "worst_month": "2020-06"
+    },
+    {
+      "name": "city size",
+      "psi_test": 5.8441121655779504e-05,
+      "psi_worst": 0.00025932813569562983,
+      "worst_month": "2020-06"
+    },
+    {
+      "name": "category",
+      "psi_test": 4.235385296362317e-05,
+      "psi_worst": 0.002430290497165778,
+      "worst_month": "2020-06"
+    },
+    {
+      "name": "hour of the day",
+      "psi_test": 2.876997896817965e-05,
+      "psi_worst": 0.003211521790211449,
+      "worst_month": "2020-06"
+    }
+  ]
+}

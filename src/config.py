@@ -104,3 +104,10 @@ RETRAIN_HISTORY_PATH = REPORTS_DIR / "retraining_history.json"
 # A retrained model replaces the champion only if, on the VALIDATION period:
 MIN_COST_GAIN = 0.01         # its total cost is at least 1% lower
 MAX_PR_AUC_DROP = 0.001      # and its PR-AUC is not lower by more than this
+
+# Drift (src/drift.py): usual PSI limits, and the drop of a monthly metric worth checking
+DRIFT_PATH = REPORTS_DIR / "drift.json"
+PSI_MODERATE = 0.10
+PSI_HIGH = 0.25
+METRIC_DROP = 0.05           # PR-AUC and recall
+PRECISION_DROP = 0.10        # precision moves more with the share of frauds: wider limit

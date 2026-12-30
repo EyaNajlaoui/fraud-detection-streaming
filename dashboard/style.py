@@ -46,6 +46,8 @@ table.alerts td { padding:11px 6px; }
 table.alerts tr + tr td { border-top:1px solid #EDEFF5 !important; }
 table.alerts td.id { font-family:'Space Grotesk',sans-serif; font-weight:700; color:#4361EE; }
 .badge { padding:4px 10px; border-radius:999px; font-size:12px; font-weight:700; }
+.badge.good { background:#E3F6EC; color:#146C43; }
+.badge.neutral { background:#EDEFF5; color:#5B6275; }
 .HIGH { background:#FFEDD5; color:#9A3412; }
 .MEDIUM { background:#FEF3C7; color:#854D0E; }
 .th { font-size:12px; font-weight:700; color:#5B6275; }
@@ -289,20 +291,102 @@ def reviews_table(reviews, statuses: dict) -> str:
     )
 
 
-def roadmap() -> str:
-    """The retraining pipeline of phase 4: shown as planned, with no invented run, date or version."""
+def table(title_text: str, note: str, heads: list, rows: list) -> str:
+    """A panel with a table. The cells are HTML already."""
+    head = "".join(f"<th>{name}</th>" for name in heads)
+    body = "".join("<tr>" + "".join(f"<td>{cell}</td>" for cell in row) + "</tr>" for row in rows)
+    return (f'<div class="card panel"><div class="h2">{title_text}</div><div class="note">{note}</div>'
+            f'<table class="alerts"><tr>{head}</tr>{body}</table></div>')
+
+
+def status(label: str) -> str:
+    """A coloured badge for a model or drift status."""
+    tone = {"Champion": "good", "Stable": "good", "Moderate": "MEDIUM", "Check": "MEDIUM",
+            "High": "HIGH", "Rejected": "HIGH"}.get(label, "neutral")
+    return f'<span class="badge {tone}">{label}</span>'
+
+
+def deployment(run: dict) -> str:
+    """What the last retraining decided, and why."""
+    badge = ('<span class="badge good">Promoted</span>' if run["promoted"]
+             else '<span class="badge HIGH">Rejected</span>')
+    now = "is now the champion" if run["promoted"] else f"was not deployed: version {run['champion_version']} stays"
+    return (
+        f'<div class="card panel"><div class="h2">Deployment status {badge}</div>'
+        f'<p>Version {run["challenger_version"]} {now}. Reason: {escape(run["reason"])}.</p>'
+        f'<div class="note">Last retraining {run["date"][:10]}, with {run["feedback_frauds"]} confirmed frauds '
+        f'and {run["feedback_normal"]} false positives.</div></div>'
+    )
+
+
+def versions_table(versions: list) -> str:
+    rows = [
+        [f'<b>v{item["version"]}</b>', item["origin"], item["date"][:10] if item["date"] else "—",
+         f'{item["metrics"]["valid_pr_auc"]:.4f}', f'&#36;{item["metrics"]["valid_cost"]:,.0f}', status(item["status"])]
+        for item in versions
+    ]
+    return table("Model registry", "Versions of the retraining history. All runs are in MLflow (localhost:5000).",
+                 ["Version", "Origin", "Date", "Validation PR-AUC", "Validation cost", "Status"], rows)
+
+
+def versions_comparison(run: dict) -> str:
+    champion, challenger = run["champion"], run["challenger"]
+    rows = []
+    for period, period_name in (("valid", "Validation"), ("test", "Test")):
+        for key, name in (("pr_auc", "PR-AUC"), ("recall", "Recall"), ("precision", "Precision"), ("cost", "Cost")):
+            old, new = champion[f"{period}_{key}"], challenger[f"{period}_{key}"]
+            if key == "cost":
+                values = [f"&#36;{old:,.0f}", f"&#36;{new:,.0f}", f"{(new - old) / old:+.1%}" if old else "—"]
+            elif key == "pr_auc":
+                values = [f"{old:.4f}", f"{new:.4f}", f"{new - old:+.4f}"]
+            else:
+                values = [f"{old:.1%}", f"{new:.1%}", f"{(new - old) * 100:+.1f} pts"]
+            rows.append([f"{period_name} {name}", *values])
+    return table("Model comparison",
+                 "Last retraining. The validation period decides, the test period only reports.",
+                 ["Metric", f'Champion v{run["champion_version"]}', f'Challenger v{run["challenger_version"]}', "Change"],
+                 rows)
+
+
+def months_table(months: list, statuses: list) -> str:
+    def percent(value):
+        return "—" if value is None else f"{value:.1%}"
+
+    rows = [
+        [item["month"], f'{item["rows"]:,}', f'{item["frauds"]:,}',
+         "—" if item["pr_auc"] is None else f'{item["pr_auc"]:.3f}', percent(item["recall"]),
+         percent(item["precision"]), status(label)]
+        for item, label in zip(months, statuses)
+    ]
+    return table("Model drift: the champion month by month",
+                 "Test period. Check: under the validation period by more than 5 points (PR-AUC, recall) "
+                 "or 10 points (precision).",
+                 ["Month", "Transactions", "Frauds", "PR-AUC", "Recall", "Precision", "Status"], rows)
+
+
+def features_table(features: list, statuses: list) -> str:
+    rows = [
+        [item["name"], f'{item["psi_test"]:.3f}', f'{item["psi_worst"]:.3f} ({item["worst_month"]})', status(label)]
+        for item, label in zip(features, statuses)
+    ]
+    return table("Data drift: inputs compared with the training period",
+                 "PSI: under 0.10 stable, 0.10 to 0.25 moderate, above 0.25 high. Status of the worst month.",
+                 ["Feature", "PSI, test period", "Worst month", "Status"], rows)
+
+
+def pipeline() -> str:
     steps = [
-        ("Collect feedback", "reviewed alerts from PostgreSQL"), ("Build the dataset", "features + new labels"),
-        ("Train XGBoost", "run tracked in MLflow"), ("Compare models", "current vs new version"),
-        ("Deploy or reject", "promoted only if better"),
+        ("Collect feedback", "reviewed alerts from PostgreSQL"), ("Add to training", "with the analyst's label"),
+        ("Train challenger", "run tracked in MLflow"), ("Compare models", "on the validation period"),
+        ("Deploy or reject", "cost at least 1% lower"),
     ]
     boxes = "".join(
         f'<div class="step">0{number}<b>{name}</b>{detail}</div>' for number, (name, detail) in enumerate(steps, 1)
     )
     return (
         '<div class="card panel"><div class="h2">Retraining pipeline</div>'
-        '<div class="note">Coming in phase 4, not built yet: retraining, model registry, performance over time, '
-        f'data and model drift.</div><div class="steps">{boxes}</div></div>'
+        '<div class="note">Airflow runs it every Sunday at 02:00 UTC, when there is a new decision.</div>'
+        f'<div class="steps">{boxes}</div></div>'
     )
 
 

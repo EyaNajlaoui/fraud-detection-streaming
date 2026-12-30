@@ -11,6 +11,11 @@ Experiment tracking for the fraud model: parameters, metrics (PR-AUC, savings, a
   The new model becomes champion only if its validation cost is at least 1% lower and its PR-AUC is not worse.
   Do it before emptying `fraud_alerts`: the decisions are stored there.
 
+## Drift
+
+`docker compose exec spark python -m src.drift` writes `reports/drift.json` (data and model drift by
+month of the test period), shown on the MLOps page. Run it again after a new champion.
+
 ## Weekly retraining (Airflow)
 
 - Start: `docker compose --profile mlops up -d --build airflow mlflow` then open http://localhost:8081
