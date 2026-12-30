@@ -1,5 +1,7 @@
 # Klyrisk — Real-Time Card Fraud Detection
 
+[![CI](https://github.com/EyaNajlaoui/fraud-detection-streaming/actions/workflows/ci.yml/badge.svg)](https://github.com/EyaNajlaoui/fraud-detection-streaming/actions/workflows/ci.yml)
+
 > **See risk clearly.** Score every card transaction in real time, flag the riskiest ones and tell the analyst why.
 > Kafka (Redpanda) + Spark Structured Streaming + XGBoost + SHAP, all in Docker. PostgreSQL alerts, dashboard, Airflow and MLflow come next.
 >
