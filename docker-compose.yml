@@ -1,3 +1,4 @@
+
 # Real-time fraud detection stack (phases 1 to 4), sized for a 12 GB laptop.
 # Start:  docker compose up -d --build
 # Stop:   docker compose down          (add -v to also delete the PostgreSQL data)
@@ -93,18 +94,24 @@ services:
       - "5000:5000"
 
   airflow:
-    image: apache/airflow:2.10.3
+    build: ./airflow   # Airflow + the Python libraries of the project, in their own environment
     profiles: ["mlops"]
-    mem_limit: 2g
+    mem_limit: 4g      # Airflow itself and the training in pandas
+    user: "0:0"        # like the spark service (root)
     command: standalone
     environment:
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
       AIRFLOW__CORE__EXECUTOR: SequentialExecutor
+      POSTGRES_URL: postgresql://fraud:fraud@postgres:5432/fraud
+      MLFLOW_TRACKING_URI: http://mlflow:5000
     volumes:
       - ./airflow/dags:/opt/airflow/dags
       - ./:/project
     ports:
       - "8081:8080"
+    depends_on:
+      - postgres
+      - mlflow
 
 volumes:
   pgdata:

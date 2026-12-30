@@ -13,7 +13,9 @@ reports the result, it never decides.
 Run (streaming stopped):
     docker compose --profile mlops up -d mlflow
     docker compose exec spark python -m src.retrain
+Every week, Airflow runs it: airflow/dags/retrain_fraud_model.py
 """
+import argparse
 import copy
 import hashlib
 import json
@@ -30,6 +32,7 @@ from src import alerts_sink, config, modeling, tracking
 from src.features import MODEL_FEATURES, TARGET
 
 LABELS = {"CONFIRMED_FRAUD": 1, "FALSE_POSITIVE": 0}   # "Under investigation" has no label yet
+SKIP_CODE = 99   # the default "skip this task" code of the Airflow BashOperator
 
 PATHS = {
     "model_path": config.MODEL_PATH,
@@ -80,6 +83,20 @@ def signature(labels: dict, model_path: Path) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def already_tried(history: list, labels: dict, model_path: Path) -> bool:
+    return any(line["signature"] == signature(labels, model_path) for line in history)
+
+
+def nothing_to_learn(labels: dict, history_path: Path = config.RETRAIN_HISTORY_PATH,
+                     model_path: Path = config.MODEL_PATH):
+    """Why there is no retraining to run, or None if there is one."""
+    if not labels:
+        return "no analyst decision yet"
+    if already_tried(read_history(history_path), labels, model_path):
+        return "no new decision since the last retraining"
+    return None
+
+
 def summary(report: dict) -> dict:
     """The few values of one model kept in the history."""
     return {
@@ -114,7 +131,7 @@ def retrain(train, valid, test, labels: dict, paths: dict = PATHS,
 
     # Same decisions and same champion as after an earlier run: nothing new to learn
     history = read_history(history_path)
-    if any(line["signature"] == signature(labels, paths["model_path"]) for line in history):
+    if already_tried(history, labels, paths["model_path"]):
         return None
 
     champion = xgb.XGBClassifier()
@@ -178,6 +195,16 @@ def publish_reports(test: pd.DataFrame) -> None:
     train.age_report(test, modeling.predict_scores(model, test) >= threshold, age_effect)
 
 
+def check() -> None:
+    """First task of the Airflow DAG: exit code 99 means "skip", not "failed"."""
+    labels = load_feedback()
+    reason = nothing_to_learn(labels)
+    if reason:
+        print(f"skipped: {reason}")
+        raise SystemExit(SKIP_CODE)
+    print(f"{len(labels)} analyst decisions, retraining is needed")
+
+
 def main() -> None:
     labels = load_feedback()
     if not labels:
@@ -205,4 +232,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--check", action="store_true", help="only say if a retraining is needed")
+    check() if parser.parse_args().check else main()

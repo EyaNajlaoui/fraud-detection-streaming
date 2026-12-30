@@ -84,3 +84,24 @@ def test_same_decisions_are_not_used_twice(setup, monkeypatch, better):
 def test_no_decision_no_training(setup):
     (train, valid, test, _), options = setup
     assert retrain.retrain(train, valid, test, {}, **options) is None
+
+
+def test_nothing_to_learn(setup, monkeypatch):
+    data, options = setup
+    history, model = options["history_path"], options["paths"]["model_path"]
+    labels = data[3]
+    assert retrain.nothing_to_learn({}, history, model) == "no analyst decision yet"
+    assert retrain.nothing_to_learn(labels, history, model) is None
+    monkeypatch.setattr(retrain, "decide", lambda champion, challenger: (False, "test"))
+    retrain.retrain(*data, **options)
+    assert "no new decision" in retrain.nothing_to_learn(labels, history, model)
+    assert retrain.nothing_to_learn({**labels, "t3-2": 1}, history, model) is None
+
+
+def test_airflow_image_uses_the_same_versions_as_spark():
+    def pins(folder):
+        lines = (config.ROOT / folder / "requirements.txt").read_text().splitlines()
+        return {line.split("==")[0]: line for line in lines if "==" in line}
+
+    spark = pins("spark")
+    assert all(spark[name] == line for name, line in pins("airflow").items())
