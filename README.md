@@ -3,7 +3,8 @@
 [![CI](https://github.com/EyaNajlaoui/fraud-detection-streaming/actions/workflows/ci.yml/badge.svg)](https://github.com/EyaNajlaoui/fraud-detection-streaming/actions/workflows/ci.yml)
 
 > **See risk clearly.** Score every card transaction in real time, flag the riskiest ones and tell the analyst why.
-> Kafka (Redpanda) + Spark Structured Streaming + XGBoost + SHAP, all in Docker. PostgreSQL alerts, dashboard, Airflow and MLflow come next.
+> An end-to-end pipeline: Kafka (Redpanda), Spark Structured Streaming, XGBoost, SHAP, PostgreSQL, a Streamlit
+> dashboard, MLflow and Airflow, all in Docker.
 >
 > The data is **simulated** (Sparkov dataset): no real customer or card appears in this project.
 
@@ -12,10 +13,21 @@
 ![XGBoost](https://img.shields.io/badge/XGBoost-337AB7?style=flat-square)
 ![SHAP](https://img.shields.io/badge/SHAP-explainability-4361EE?style=flat-square)
 ![Docker](https://img.shields.io/badge/Docker-0db7ed?style=flat-square&logo=docker&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white)
+![Streamlit](https://img.shields.io/badge/Streamlit-FF4B4B?style=flat-square&logo=streamlit&logoColor=white)
+![MLflow](https://img.shields.io/badge/MLflow-0194E2?style=flat-square&logo=mlflow&logoColor=white)
+![Airflow](https://img.shields.io/badge/Airflow-017CEE?style=flat-square&logo=apacheairflow&logoColor=white)
 
-![Alerts raised by the streaming job](docs/images/01_alerts.png)
+![Klyrisk dashboard during a live run](docs/images/demo.gif)
 
-*Live alerts in the terminal: each one has a score, a risk level and its main reason (`is_fraud` is shown only to check the simulation).*
+*The dashboard during a live run (simulated data): monitoring, then an alert with the reasons behind its score.*
+
+| Test period | XGBoost | Simple rule on the amount |
+|---|---|---|
+| Frauds caught (recall) | **96.2%** | 73.4% |
+| Correct alerts (precision) | **77.9%** | 10.5% |
+| Alerts to review | **2,647** | 15,027 |
+| Cost: missed frauds + $5 per alert | **$29,921** | $98,679 |
 
 ## Business problem
 
@@ -25,58 +37,25 @@ customer's usual spending. Simple rules such as "flag every purchase above a fix
 frauds or block many legitimate customers.
 
 This project builds a streaming pipeline that scores each transaction within seconds and raises alerts with
-the main reason behind the score (SHAP). The next phases store the alerts, let analysts confirm or reject
-them, and retrain the model with this feedback. The alert threshold is chosen by **money**, not by accuracy.
+the reasons behind the score (SHAP). Alerts are stored, an analyst confirms or rejects them in a dashboard,
+and the model is retrained with these decisions. The alert threshold is chosen by **money**, not by accuracy.
 
 ## Architecture
 
-```
- BATCH (phase 1)
- Sparkov CSV ──► bronze ──► silver ──► XGBoost + threshold chosen by cost
- (simulated)       │      (features)              │
-                   │                              │ model, threshold and card history
-      test period  │                              │ at the end of the training period
-                   ▼                              ▼
- STREAMING (phase 2)
-                Producer ──► Redpanda ──► Spark Structured Streaming ──► alerts in the console
-                             (Kafka API)   1. row features               + stream_metrics.csv
-                                           2. card history kept as state
-                                           3. XGBoost score + main SHAP reason
-                                                  │
-                                                  └── checkpoint: resumes after a stop
-
- NEXT (phases 3 and 4)
- PostgreSQL alerts ──► Klyrisk dashboard ──► analyst feedback ──► retraining (Airflow, MLflow)
-```
-
-## Roadmap
-
-| Phase | Content | Status |
-|---|---|---|
-| 1. Batch PySpark | Ingestion to a Parquet lake (bronze/silver), data-quality checks, features, XGBoost, cost-based threshold, SHAP | ✅ |
-| 2. Streaming | Producer replaying transactions into Redpanda, stateful card history, Spark Structured Streaming scoring, checkpoint and metrics | ✅ |
-| 3. Alerts & dashboard | Alerts with SHAP reasons in PostgreSQL, Klyrisk dashboard with analyst feedback | ⏳ |
-| 4. MLOps | MLflow tracking and registry, Airflow retraining DAG, tests and CI | ⏳ |
-
-## Project structure
-
-```
-fraud-detection-streaming/
-├── docker-compose.yml     redpanda, console, postgres, spark, dashboard (+ mlflow, airflow with --profile mlops)
-├── spark/                 Docker image (Python 3.11, Java 17, PySpark) and requirements
-├── sql/init.sql           fraud_alerts and stream_metrics tables
-├── src/
-│   ├── ingest.py · features.py · modeling.py · tuning.py · train.py      phase 1 (batch)
-│   ├── producer.py · customer_state.py · scoring.py · streaming_job.py   phase 2 (streaming)
-│   ├── check_streaming.py                                                phase 2 (end-to-end check)
-│   └── alerts_sink.py                                                    phase 3 (alerts)
-├── dashboard/app.py       Klyrisk dashboard (Streamlit)                   phase 3
-├── airflow/dags/          scheduled retraining DAG                        phase 4
-├── mlflow/                experiment tracking                             phase 4
-├── .github/workflows/     CI (pytest)                                     phase 4
-├── notebooks/             exploration, features, modeling
-├── docs/images/           screenshots
-└── tests/                 unit tests
+```mermaid
+flowchart LR
+    CSV[Sparkov CSV] --> Lake[PySpark data lake<br/>bronze and silver]
+    Lake --> Train[XGBoost<br/>threshold chosen by cost]
+    Lake -- test period --> Producer
+    Producer --> Kafka[Redpanda<br/>Kafka API]
+    Kafka --> Spark[Spark Structured Streaming<br/>card history, score, SHAP]
+    Train -- model --> Spark
+    Spark --> DB[(PostgreSQL<br/>alerts and metrics)]
+    DB --> Dash[Klyrisk dashboard]
+    Dash -- analyst decisions --> DB
+    DB --> Retrain[Weekly retraining<br/>Airflow]
+    Retrain --> MLflow[MLflow<br/>model registry]
+    Retrain -- only if better --> Spark
 ```
 
 ## Data
@@ -110,9 +89,10 @@ label. It comes as two files covering two consecutive periods: `fraudTrain.csv` 
   probabilities calibrated.
 - **Threshold by business cost.** `cost = missed fraud amount + review cost × alerts`, minimized on a
   validation period. The metric that matters is **PR-AUC** and the **share of fraud money caught**.
-- **Explainability.** Each alert comes with its main reason: the feature with the highest SHAP value.
+- **Explainability.** Each alert keeps its 5 strongest SHAP factors with the real values of the variables. The
+  dashboard turns them into sentences with fixed Python rules (no language model).
 
-## Results (phase 1, test period)
+## Results (test period)
 
 Measured once on the test period of the simulated data (21 June to 31 December 2020: 555,719 transactions,
 2,145 frauds). Both thresholds were chosen by cost on an earlier validation period.
@@ -138,7 +118,7 @@ Results by group:
 - **Age:** recall is lowest for the 45–54 group (93.4%), and the first fraud is caught for 73% of its cards
   (32 / 44), against 87% overall. The group is small, so the gap must be confirmed on more data.
 
-## Streaming in action (phase 2)
+## Streaming in action
 
 The producer replays the test period as if the payments were arriving live. On a laptop (Spark limited to 4 GB of
 RAM), a run of 12,000 transactions at 50 per second gave 51 alerts, with an **average latency of 6.5 s** between
@@ -173,9 +153,68 @@ middle of a micro-batch, restarts it, then compares every result with the batch 
 
 *After a clean stop and a crash, 6,000 transactions: same scores, alerts and reasons as in batch, none lost, none processed twice.*
 
-![Unit tests](docs/images/07_tests.png)
+## The dashboard
 
-*The 41 unit tests pass: features, card history in streaming, and scoring.*
+**Real-time monitoring:** throughput, alerts, amount flagged and scoring latency, refreshed every 5 seconds.
+
+![Real-time monitoring](docs/images/10_realtime.png)
+
+**Alerts and investigation:** transaction context, factors that raise or lower the score, and three decisions:
+confirmed fraud, false positive or under investigation.
+
+![Alert details with SHAP factors](docs/images/11_alerts_shap.png)
+
+**Model & SHAP:** results compared with the rule, confusion matrix, cost and global feature importance.
+
+![Model page](docs/images/12_model.png)
+
+**Test a transaction:** score an invented purchase with the same model file and thresholds as the streaming job.
+
+![Test a transaction](docs/images/13_test.png)
+
+## MLOps
+
+### Retraining with the analyst's decisions
+
+1. The confirmed frauds and false positives are added to the training data, with the analyst's label.
+2. A **challenger** is trained with the same hyperparameters as the deployed model (**champion**).
+3. It is deployed only if, on the **validation** period, its cost is at least 1% lower and its PR-AUC is not
+   lower by more than 0.001.
+4. The reviewed transactions are removed from the test period before it is measured. The test period only
+   reports the result, it never decides.
+
+In the last run (10 confirmed frauds, 4 false positives), the challenger cost 0.9% **more** on validation
+($9,417 against $9,332): it was **rejected** and the champion stayed.
+
+![Model registry and deployment status](docs/images/14_mlops_registry.png)
+
+**Airflow** runs this every Sunday, and skips the run when there is no new decision.
+
+![Airflow DAG](docs/images/airflow_dag.png)
+
+**MLflow** keeps the parameters, metrics and files of each version.
+
+![MLflow versions](docs/images/mlflow_retraining.png)
+
+### Drift
+
+The champion is measured month by month on the test period, and the inputs of each month are compared with the
+training period with the PSI (under 0.10 stable, above 0.25 high).
+
+![Model drift](docs/images/15_mlops_drift.png)
+
+In **December 2020**, there are about twice as many transactions as in the previous months. The card activity
+features move clearly (PSI 0.585 for the number of transactions in 24 h). Recall holds at 95.3%, but precision
+falls to **65.6%**: more false alarms. The share of frauds is also lower that month, which contributes to it.
+
+![Data drift](docs/images/16_mlops_data_drift.png)
+
+These measures are computed on historical periods with their labels, not on the live stream.
+
+### Tests and CI
+
+73 tests cover the features (same values in batch and streaming), the scoring, the alerts, the dashboard, the
+retraining and the drift measures. GitHub Actions runs them on every push, with PostgreSQL.
 
 ## How to run
 
@@ -184,7 +223,7 @@ Requirements: Docker Desktop (8 GB of RAM for Docker is enough, see `.wslconfig.
 **1. Batch: data and model**
 
 ```bash
-docker compose up -d --build --no-deps redpanda console spark   # first build takes a few minutes
+docker compose up -d --build                                    # first build takes a few minutes
 # put fraudTrain.csv and fraudTest.csv in data/raw/
 docker compose exec spark python -m src.ingest                  # CSV -> bronze -> silver
 docker compose exec spark python -m src.train                   # model + threshold + reports
@@ -225,12 +264,51 @@ docker compose exec spark rm -rf checkpoints/transactions
 docker compose exec redpanda rpk topic create transactions --partitions 3 --replicas 1
 ```
 
+**5. Dashboard:** http://localhost:8501 (started by `docker compose up`). Run the streaming job to fill it.
+
+**6. MLOps** (stop the streaming job first to free memory)
+
+```bash
+docker compose --profile mlops up -d mlflow
+docker compose exec spark python -m src.tracking    # record the deployed model (version 1)
+docker compose exec spark python -m src.retrain     # retrain with the analyst decisions
+docker compose exec spark python -m src.drift       # drift report for the MLOps page
+
+docker compose --profile mlops up -d --build airflow    # then wait 1 to 2 minutes
+docker compose exec airflow airflow users reset-password --username admin --password <your-password>
+```
+
+Then open http://localhost:8081 and switch on the DAG `klyrisk_retraining`.
+
 | URL | Service |
 |---|---|
-| http://localhost:8888 | JupyterLab (notebooks) |
-| http://localhost:4040 | Spark UI (while a job runs) |
+| http://localhost:8501 | Klyrisk dashboard |
+| http://localhost:5000 | MLflow |
+| http://localhost:8081 | Airflow |
 | http://localhost:8080 | Redpanda Console (topics and messages) |
-| http://localhost:8501 | Klyrisk dashboard (phase 3) |
+| http://localhost:4040 | Spark UI (while a job runs) |
+| http://localhost:8888 | JupyterLab (notebooks) |
+
+## Project structure
+
+```
+fraud-detection-streaming/
+├── docker-compose.yml     redpanda, console, postgres, spark, dashboard (+ mlflow, airflow with --profile mlops)
+├── spark/                 Docker image (Python 3.11, Java 17, PySpark) and requirements
+├── sql/init.sql           fraud_alerts and stream_metrics tables
+├── src/
+│   ├── ingest.py · features.py · modeling.py · tuning.py · train.py      batch and model
+│   ├── producer.py · customer_state.py · scoring.py · streaming_job.py   streaming
+│   ├── check_streaming.py · alerts_sink.py                               end-to-end check, alerts
+│   └── tracking.py · retrain.py · drift.py                               MLOps
+├── dashboard/             Klyrisk dashboard (Streamlit)
+├── airflow/               Docker image and weekly retraining DAG
+├── mlflow/                experiment tracking and model registry
+├── reports/               metrics, retraining history, drift, figures
+├── notebooks/             exploration, features, modeling
+├── tests/                 unit tests
+└── .github/workflows/     CI
+```
 
 ## Limitations
 
@@ -239,9 +317,7 @@ The model is trained on simulated data; its performance would need to be validat
 ## Tech stack
 
 PySpark · Spark Structured Streaming · Redpanda (Kafka API) · XGBoost · SHAP · scikit-learn · Optuna ·
-Parquet · Docker Compose · pytest
-
-Coming in phases 3 and 4: PostgreSQL · Streamlit · Airflow · MLflow
+Parquet · PostgreSQL · Streamlit · MLflow · Airflow · Docker Compose · pytest · GitHub Actions
 
 ---
 
